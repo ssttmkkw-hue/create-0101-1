@@ -1,0 +1,51 @@
+[
+  {
+    "id": "f_8a702f",
+    "name": "德云社相声合集",
+    "aliases": [
+      "相声"
+    ],
+    "category": "搜到的",
+    "url": "https://proxy.breezeradio.com.cn/proxy/audio?url=https%3A%2F%2Fstream.zeno.fm%2Fyqawwmweq8mtv"
+  },
+  {
+    "id": "f_7e82e4",
+    "name": "河南戏曲广播",
+    "aliases": [
+      "豫剧"
+    ],
+    "category": "搜到的",
+    "url": "https://stream.hndt.com/live/yule/playlist.m3u8",
+    "exact": false
+  },
+  {
+    "id": "f_0510b7",
+    "name": "听·黄梅戏",
+    "aliases": [
+      "黄梅戏"
+    ],
+    "category": "搜到的",
+    "url": "https://rscdn.ajmide.com/r_3114/nglive_3114.m3u8",
+    "exact": true
+  },
+  {
+    "id": "f_46a040",
+    "name": "听·京剧",
+    "aliases": [
+      "京剧"
+    ],
+    "category": "搜到的",
+    "url": "https://rscdn.ajmide.com/r_3106/nglive_3106.m3u8",
+    "exact": true
+  },
+  {
+    "id": "f_dcdfd0",
+    "name": "河北交通广播 高清",
+    "aliases": [
+      "河北交通"
+    ],
+    "category": "搜到的",
+    "url": "https://satellitepull.cnr.cn/live/wxhebjtgb/playlist.m3u8?wsSession=a919bd0baf31a1a6f3966f08-174814190710731&wsIPSercert=302e928c9e06924943d63c021170d763",
+    "exact": true
+  }
+]

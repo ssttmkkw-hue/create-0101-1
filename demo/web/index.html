@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>爸爸的收音机 · Demo</title>
+<script src="/static/vendor/hls.min.js"></script>
+<style>
+  :root {
+    --bg: #14110f; --card: #221d19; --card2: #2c2520; --text: #f6efe6; --muted: #b9ab9c;
+    --accent: #f0a640; --accent2: #e2703a; --ok: #7cc47f; --bad: #e06a5c;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+  .app { max-width: 720px; margin: 0 auto; padding: 20px 18px 40px; display: flex; flex-direction: column; gap: 18px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .date { font-size: 26px; font-weight: 600; }
+  .clock { font-size: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .now { background: var(--card); border-radius: 24px; padding: 22px; }
+  .now-label { font-size: 18px; color: var(--muted); }
+  .now-title { font-size: 32px; font-weight: 700; margin: 6px 0 4px; line-height: 1.3; min-height: 42px; }
+  .now-status { font-size: 20px; color: var(--accent); min-height: 28px; }
+  .bar { height: 8px; background: #3a322b; border-radius: 4px; margin: 14px 0 4px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+  .ctrls { display: flex; justify-content: space-around; margin-top: 12px; }
+  .ctrls button { width: 92px; height: 92px; border-radius: 50%; border: 0; background: var(--card2);
+    color: var(--text); font-size: 40px; cursor: pointer; }
+  .ctrls button.main { background: var(--accent); color: #241a0e; width: 108px; height: 108px; font-size: 48px; }
+
+  .mic { width: 100%; height: 150px; border-radius: 28px; border: 0; cursor: pointer; user-select: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #241a0e;
+    font-size: 40px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 16px;
+    touch-action: none; }
+  .mic.rec { background: linear-gradient(135deg, #e74c3c, #c0392b); color: #fff; animation: pulse 1s infinite; }
+  .mic.busy { opacity: .7; }
+  @keyframes pulse { 50% { transform: scale(.98); } }
+  .heard { font-size: 22px; color: var(--muted); text-align: center; min-height: 30px; }
+  .heard b { color: var(--text); }
+
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .cards button { height: 120px; border-radius: 22px; border: 0; background: var(--card); color: var(--text);
+    font-size: 28px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px; }
+  .cards button span { font-size: 40px; }
+  .cards button:active, .ctrls button:active { transform: scale(.96); }
+
+  details.debug { background: #1b1815; border: 1px dashed #4a3f35; border-radius: 16px; padding: 12px 16px; font-size: 15px; }
+  details.debug summary { cursor: pointer; color: var(--muted); font-size: 17px; }
+  .row { display: flex; gap: 8px; margin: 10px 0; }
+  .row input { flex: 1; font-size: 18px; padding: 10px 12px; border-radius: 10px; border: 1px solid #4a3f35; background: #0f0d0b; color: var(--text); }
+  .row button, .chips button { font-size: 16px; padding: 8px 14px; border-radius: 10px; border: 0; background: var(--card2); color: var(--text); cursor: pointer; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pills span { display: inline-block; margin: 3px 6px 3px 0; padding: 3px 10px; border-radius: 999px; background: var(--card2); }
+  .pills .ok { color: var(--ok); } .pills .no { color: var(--bad); }
+  pre { white-space: pre-wrap; word-break: break-all; background: #0f0d0b; padding: 10px; border-radius: 10px;
+    max-height: 320px; overflow: auto; font-size: 13px; color: #d9cfc3; }
+  h4 { margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><div class="date" id="date"></div><div class="clock" id="clock"></div></div>
+
+  <div class="now">
+    <div class="now-label">正在播放</div>
+    <div class="now-title" id="nowTitle">还没有播放</div>
+    <div class="now-status" id="nowStatus">按下面的大按钮，说"听新闻"或"听评书"</div>
+    <div class="bar"><div id="bar"></div></div>
+    <div class="ctrls">
+      <button id="btnPrev" title="上一个">⏮</button>
+      <button id="btnPlay" class="main" title="暂停/继续">▶</button>
+      <button id="btnNext" title="下一个">⏭</button>
+    </div>
+  </div>
+
+  <button class="mic" id="mic"><span>🎤</span><span id="micText">按住说话</span></button>
+  <div class="heard" id="heard"></div>
+
+  <div class="cards">
+    <button data-cmd="听今天的新闻"><span>📰</span>听新闻</button>
+    <button data-cmd="接着听"><span>📖</span>接着听</button>
+    <button data-cmd="打开评书广播"><span>📻</span>评书广播</button>
+    <button data-cmd="打开中国之声"><span>🏛️</span>中国之声</button>
+  </div>
+
+  <details class="debug" id="debug">
+    <summary>🔧 测试面板（给子女看的，爸爸用不到）</summary>
+    <div class="row"><input id="txt" placeholder="打字代替说话，回车发送"><button id="send">发送</button></div>
+    <div class="chips" id="chips"></div>
+    <h4>配置状态</h4><div class="pills" id="pills"></div>
+    <h4>音频库</h4><div id="lib"></div>
+    <h4>最近一次理解结果</h4><pre id="log">（还没有）</pre>
+  </details>
+</div>
+
+<audio id="say" preload="auto"></audio>
+<audio id="main" preload="auto"></audio>
+
+<script>
+const $ = id => document.getElementById(id);
+const sayEl = $("say"), mainEl = $("main");
+let current = null;      // 当前播放条目
+let hls = null, sleepTimer = null, lastSaved = 0, volume = 1.0;
+const WEEK = "日一二三四五六";
+
+function tick() {
+  const n = new Date();
+  $("date").textContent = `${n.getMonth() + 1}月${n.getDate()}日 星期${WEEK[n.getDay()]}`;
+  $("clock").textContent = n.toTimeString().slice(0, 5);
+}
+tick(); setInterval(tick, 10000);
+
+function setStatus(s) { $("nowStatus").textContent = s; }
+
+// ───── 播放 ─────
+function speak(url) {
+  return new Promise(res => {
+    if (!url) return res();
+    sayEl.src = url; sayEl.volume = Math.min(1, volume);
+    sayEl.onended = sayEl.onerror = () => res();
+    sayEl.play().catch(() => res());
+  });
+}
+
+function loadMain(item) {
+  if (hls) { hls.destroy(); hls = null; }
+  mainEl.pause();
+  current = item;
+  $("nowTitle").textContent = item.title;
+  setStatus(item.kind === "news" || item.kind === "ai" ? "正在准备节目，第一次要等半分钟左右…" : "正在连接…");
+  const isHls = item.url.includes(".m3u8");
+  // 优先用 hls.js：新版 Chrome 对 m3u8 会回答"maybe"，但实际播不了
+  if (isHls && window.Hls && Hls.isSupported()) {
+    hls = new Hls({ liveSyncDurationCount: 3 });
+    // 网页里电台流有跨域限制，经后端转发（安卓原生播放器直接播原地址）
+    const src = item.url.startsWith("http") ? "/api/hls?u=" + encodeURIComponent(item.url) : item.url;
+    hls.loadSource(src); hls.attachMedia(mainEl);
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) setStatus("电台暂时连不上，换一个试试"); });
+  } else {
+    mainEl.src = item.url;
+  }
+  mainEl.volume = volume;
+  mainEl.addEventListener("loadedmetadata", () => {
+    if (item.start_at > 0 && !item.live) mainEl.currentTime = item.start_at;
+  }, { once: true });
+  mainEl.play().catch(e => setStatus("播放失败：" + e.message));
+  saveProgress(true);
+}
+
+async function run(resp) {
+  if (!resp) return;
+  const a = resp.action;
+  if (a && a.type === "play" && a.item) {
+    mainEl.pause();
+    await speak(resp.say_url);
+    loadMain(a.item);
+    return;
+  }
+  if (a && a.type === "control") control(a);
+  if (a && a.action === "pause") { await speak(resp.say_url); return; }
+  const wasPlaying = !mainEl.paused;
+  if (wasPlaying) mainEl.volume = Math.min(volume, 0.15);   // 说话时把节目声音压低
+  await speak(resp.say_url);
+  mainEl.volume = volume;
+}
+
+function control(a) {
+  switch (a.action) {
+    case "pause": case "stop": mainEl.pause(); if (a.action === "stop") { current = null; $("nowTitle").textContent = "还没有播放"; } break;
+    case "resume": mainEl.play(); break;
+    case "volume_up": volume = Math.min(1, volume + 0.25); mainEl.volume = volume; break;
+    case "volume_down": volume = Math.max(0.1, volume - 0.25); mainEl.volume = volume; break;
+    case "sleep_timer":
+      clearTimeout(sleepTimer);
+      sleepTimer = setTimeout(() => { mainEl.pause(); setStatus("定时到了，已自动关闭"); }, (a.minutes || 30) * 60000);
+      break;
+    case "cancel_timer": clearTimeout(sleepTimer); break;
+  }
+}
+
+mainEl.addEventListener("playing", () => { setStatus(current && current.live ? "直播中" : "播放中"); $("btnPlay").textContent = "⏸"; });
+mainEl.addEventListener("pause", () => { $("btnPlay").textContent = "▶"; if (current) setStatus("已暂停"); saveProgress(true); });
+mainEl.addEventListener("waiting", () => setStatus("缓冲中…"));
+mainEl.addEventListener("error", () => { if (current) setStatus("这个节目暂时播不了"); });
+mainEl.addEventListener("timeupdate", () => {
+  if (current && !current.live && mainEl.duration) $("bar").style.width = (100 * mainEl.currentTime / mainEl.duration) + "%";
+  else $("bar").style.width = current && current.live ? "100%" : "0";
+  saveProgress(false);
+});
+mainEl.addEventListener("ended", async () => {
+  saveProgress(true);
+  if (current && current.kind === "library") {
+    const r = await fetch(`/api/next_episode?work_id=${current.work_id}&episode=${current.episode}`).then(r => r.json());
+    run(r);
+  } else setStatus("播完了");
+});
+
+function saveProgress(force) {
+  if (!current) return;
+  const now = Date.now();
+  if (!force && now - lastSaved < 10000) return;
+  lastSaved = now;
+  fetch("/api/progress", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item: current, position: current.live ? 0 : (mainEl.currentTime || 0) }) });
+}
+
+// ───── 指令 ─────
+async function sendText(text) {
+  text = (text || "").trim();
+  if (!text) return;
+  $("heard").innerHTML = `您说：<b>${text.replace(/</g, "&lt;")}</b>`;
+  $("mic").classList.add("busy"); $("micText").textContent = "正在想…";
+  try {
+    const r = await fetch("/api/command", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, current }) }).then(r => r.json());
+    $("log").textContent = JSON.stringify(r, null, 2);
+    await run(r);
+  } catch (e) {
+    setStatus("出错了：" + e.message);
+  } finally {
+    $("mic").classList.remove("busy"); $("micText").textContent = "按住说话";
+  }
+}
+
+$("btnPlay").onclick = () => {
+  if (!current) return sendText("接着听");
+  mainEl.paused ? mainEl.play() : mainEl.pause();
+};
+$("btnNext").onclick = () => current && sendText("下一个");
+$("btnPrev").onclick = () => current && sendText("上一集");
+document.querySelectorAll(".cards button").forEach(b => b.onclick = () => sendText(b.dataset.cmd));
+$("send").onclick = () => { sendText($("txt").value); $("txt").value = ""; };
+$("txt").onkeydown = e => { if (e.key === "Enter") $("send").click(); };
+[
+  "听单田芳的隋唐演义", "隋唐演义第二回", "放段评书", "打开中国之声", "听听国际新闻",
+  "讲讲赤壁之战", "下一个", "大声点", "三十分钟后关掉", "暂停", "接着听", "今天天气怎么样",
+  "早上好", "明天要不要多穿点", "刚才那个C919的新闻细说说", "想听段豫剧", "来段相声",
+  "我想听岳飞传", "说岳全传第三回", "放点于谦的相声", "听黄帝内经养生", "听联合国新闻", "今天股市怎么样",
+  "每天晚上八点提醒我吃降压药", "一分钟后提醒我关火", "我设了哪些提醒", "你说啥？我没听清",
+].forEach(t => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => sendText(t); $("chips").append(b); });
+
+// ───── 按住说话（录 16kHz 单声道 PCM）─────
+let rec = null;
+async function startRec() {
+  if (rec) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    proc.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src.connect(proc); proc.connect(ctx.destination);
+    rec = { stream, ctx, proc, src, chunks, t0: Date.now() };
+    $("mic").classList.add("rec"); $("micText").textContent = "松开结束";
+    if (!mainEl.paused) mainEl.volume = Math.min(volume, 0.1);
+  } catch (e) {
+    setStatus("没有麦克风权限：" + e.message);
+  }
+}
+async function stopRec() {
+  if (!rec) return;
+  const r = rec; rec = null;
+  r.proc.disconnect(); r.src.disconnect(); r.stream.getTracks().forEach(t => t.stop());
+  const rate = r.ctx.sampleRate; r.ctx.close();
+  $("mic").classList.remove("rec");
+  mainEl.volume = volume;
+  if (Date.now() - r.t0 < 400) { $("micText").textContent = "按住说话"; return; }
+  // 合并 + 降采样到 16k + 转 Int16
+  const total = r.chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(total); let off = 0;
+  r.chunks.forEach(c => { all.set(c, off); off += c.length; });
+  const ratio = rate / 16000, outLen = Math.floor(total / ratio), pcm = new Int16Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const s = Math.floor(i * ratio), e = Math.min(total, Math.floor((i + 1) * ratio));
+    let sum = 0; for (let j = s; j < e; j++) sum += all[j];
+    const v = Math.max(-1, Math.min(1, sum / Math.max(1, e - s)));
+    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  $("mic").classList.add("busy"); $("micText").textContent = "正在听…";
+  try {
+    const resp = await fetch("/api/asr", { method: "POST", body: pcm.buffer });
+    const j = await resp.json();
+    if (!resp.ok) throw new Error(j.detail || resp.status);
+    if (!j.text) { $("heard").textContent = "没听清，请再说一遍"; return; }
+    await sendText(j.text);
+  } catch (e) {
+    $("heard").textContent = "语音识别不可用：" + e.message + "（可以先用测试面板打字）";
+  } finally {
+    $("mic").classList.remove("busy"); $("micText").textContent = "按住说话";
+  }
+}
+const mic = $("mic");
+mic.addEventListener("pointerdown", e => { e.preventDefault(); mic.setPointerCapture(e.pointerId); startRec(); });
+mic.addEventListener("pointerup", stopRec);
+mic.addEventListener("pointercancel", stopRec);
+
+// ───── 定时提醒：到点了压低节目声音念出来 ─────
+setInterval(async () => {
+  try {
+    const due = await fetch("/api/reminders/due").then(r => r.json());
+    for (const d of due) {
+      $("heard").innerHTML = `⏰ <b>${d.say}</b>`;
+      const wasPlaying = !mainEl.paused;
+      if (wasPlaying) mainEl.volume = Math.min(volume, 0.1);
+      await speak(d.say_url); await speak(d.say_url);   // 老人可能没注意，念两遍
+      mainEl.volume = volume;
+    }
+  } catch (e) { /* 网络抖动忽略 */ }
+}, 15000);
+
+// ───── 状态 ─────
+fetch("/api/status").then(r => r.json()).then(s => {
+  const c = s.config;
+  $("pills").innerHTML = [
+    ["DeepSeek", c.deepseek], ["Claude", c.claude], ["阿里云语音", c.dashscope],
+  ].map(([n, ok]) => `<span class="${ok ? "ok" : "no"}">${ok ? "✓" : "✗"} ${n}</span>`).join("") +
+    `<br><span>写稿：${c.writer}</span><span>合成：${c.tts}</span><span>识别：${c.asr}</span>`;
+  $("lib").innerHTML = s.library.map(w => `${w.category} · ${w.label} · ${w.episodes}回`).join("<br>") || "（空）";
+});
+</script>
+</body>
+</html>

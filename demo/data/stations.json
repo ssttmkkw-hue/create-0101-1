@@ -1,0 +1,112 @@
+[
+  {
+    "id": "zgzs",
+    "name": "中国之声",
+    "aliases": [
+      "中央人民广播电台",
+      "中央台",
+      "新闻广播",
+      "央广"
+    ],
+    "category": "新闻",
+    "url": "https://ngcdn001.cnr.cn/live/zgzs/index.m3u8"
+  },
+  {
+    "id": "jjzs",
+    "name": "经济之声",
+    "aliases": [
+      "财经广播"
+    ],
+    "category": "新闻",
+    "url": "https://ngcdn001.cnr.cn/live/jjzs/index.m3u8"
+  },
+  {
+    "id": "cctv13",
+    "name": "央视新闻频道",
+    "aliases": [
+      "CCTV13",
+      "新闻频道",
+      "央视新闻"
+    ],
+    "category": "新闻",
+    "url": "https://piccpndali.v.myalicdn.com/audio/cctv13_2.m3u8"
+  },
+  {
+    "id": "hqzx",
+    "name": "环球资讯广播",
+    "aliases": [
+      "环球资讯",
+      "环球广播"
+    ],
+    "category": "新闻",
+    "url": "http://sk.cri.cn/905.m3u8"
+  },
+  {
+    "id": "junshi",
+    "name": "军事新闻",
+    "aliases": [
+      "军事"
+    ],
+    "category": "新闻",
+    "url": "https://rscdn.ajmide.com/r_3124/nglive_3124.m3u8"
+  },
+  {
+    "id": "bjxw",
+    "name": "北京新闻广播",
+    "aliases": [
+      "北京台"
+    ],
+    "category": "新闻",
+    "url": "https://brtv-radiolive.rbc.cn/alive/fm1006.m3u8"
+  },
+  {
+    "id": "ahps",
+    "name": "安徽小说评书广播",
+    "aliases": [
+      "评书广播",
+      "评书台",
+      "小说广播"
+    ],
+    "category": "评书",
+    "url": "https://ls-hw.qtfm.cn/live/1951/64k.m3u8?format=aac"
+  },
+  {
+    "id": "hsps",
+    "name": "衡水评书广播",
+    "aliases": [
+      "衡水评书"
+    ],
+    "category": "评书",
+    "url": "https://ls-hw.qtfm.cn/live/5021940/64k.m3u8?format=aac"
+  },
+  {
+    "id": "lsda",
+    "name": "历史档案",
+    "aliases": [
+      "历史台",
+      "历史广播"
+    ],
+    "category": "历史",
+    "url": "https://rscdn.ajmide.com/r_3179/nglive_3179.m3u8"
+  },
+  {
+    "id": "mtsls",
+    "name": "馒头说历史",
+    "aliases": [
+      "馒头说"
+    ],
+    "category": "历史",
+    "url": "https://rscdn.ajmide.com/r_3172/nglive_3172.m3u8"
+  },
+  {
+    "id": "hjyy",
+    "name": "怀旧音乐广播",
+    "aliases": [
+      "老歌",
+      "怀旧金曲",
+      "老歌台"
+    ],
+    "category": "音乐",
+    "url": "https://live.ximalaya.com/radio-first-page-app/live/2629/64.m3u8"
+  }
+]

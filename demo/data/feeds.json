@@ -1,0 +1,37 @@
+[
+  {
+    "name": "中新网-即时",
+    "url": "https://www.chinanews.com.cn/rss/scroll-news.xml",
+    "topic": "综合"
+  },
+  {
+    "name": "中新网-国内",
+    "url": "https://www.chinanews.com.cn/rss/china.xml",
+    "topic": "国内"
+  },
+  {
+    "name": "中新网-国际",
+    "url": "https://www.chinanews.com.cn/rss/world.xml",
+    "topic": "国际"
+  },
+  {
+    "name": "中新网-财经",
+    "url": "https://www.chinanews.com.cn/rss/finance.xml",
+    "topic": "财经"
+  },
+  {
+    "name": "中新网-社会",
+    "url": "https://www.chinanews.com.cn/rss/society.xml",
+    "topic": "社会"
+  },
+  {
+    "name": "中新网-体育",
+    "url": "https://www.chinanews.com.cn/rss/sports.xml",
+    "topic": "体育"
+  },
+  {
+    "name": "中新网-健康",
+    "url": "https://www.chinanews.com.cn/rss/health.xml",
+    "topic": "健康"
+  }
+]

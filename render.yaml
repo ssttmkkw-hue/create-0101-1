@@ -1,0 +1,42 @@
+# Render 蓝图：在 Render 里选这个仓库就会按这里建服务。密钥不写在这里，创建时在 Render 页面上填
+services:
+  - type: web
+    name: baba-radio
+    runtime: python
+    plan: free            # 免费档：15 分钟没人访问会休眠，再打开约 1 分钟唤醒
+    region: singapore
+    branch: main
+    buildCommand: pip install -r demo/requirements.txt
+    startCommand: cd demo && uvicorn app.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      # 访问码，必填，至少 10 位。不填整个网站都打不开，防止陌生人花掉额度
+      - key: ACCESS_CODE
+        sync: false
+      # Claude 的密钥
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      # 阿里云函数网关的地址（不需要密钥）。Claude 用不了时自动换它；两个填一个也行
+      - key: API_URL
+        sync: false
+      # 阿里云百炼的密钥：听懂说话和朗读都靠它，不填就没法语音对话
+      - key: DASHSCOPE_API_KEY
+        sync: false
+      - key: CLAUDE_MODEL
+        value: claude-opus-5-5
+      # 写新闻稿优先用 Claude
+      - key: WRITER
+        value: claude
+      - key: HOME_CITY
+        value: 北京
+      # 每天最多调用几次大模型
+      - key: AI_DAILY_CALLS
+        value: "500"
+      # 免费档会反复休眠醒来，不提前生成新闻，免得重复花钱；换成付费常开的可以改成 1
+      - key: NEWS_PREWARM
+        value: "0"
+      # 平板熄屏时多久来对一次表（分钟）。太勤会让免费档一直醒着，用光每月 750 小时
+      - key: SYNC_MIN
+        value: "180"

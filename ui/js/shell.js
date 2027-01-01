@@ -1,0 +1,397 @@
+/* 能力适配层：界面只通过 window.RadioShell 使用"硬功能"（播放、播报、录音、震动…）。
+ *
+ * - 在普通浏览器里：用下面的网页实现（createWebShell），所以在电脑浏览器里就能开发和预览。
+ * - 在安卓壳（APK）里：壳注入 window.RadioBridge.call(方法名, JSON)，事件从 window.__radioEvent(名字, 数据) 进来，
+ *   由下面的 createNativeShell 包成同样的接口。APK 里只有通用积木，这层包装也在服务器上，可以在线改。
+ *
+ * 接口一览（壳要实现同样的东西）：
+ *   kind, caps                                  我是谁、我有哪些能力
+ *   on(事件名, 回调)                             事件：player / level / speech
+ *   player.load(item, {next, progress}) play() pause() stop() seekBy(秒) setRate(倍速) setVolume(0~1) getVolume() duck(真假)
+ *   say(地址) → Promise   stopSay()             播一段确认语（和节目是两路声音）
+ *   recorder.start({mode, silenceMs, waitMs}) → Promise<{reason, pcm}>
+ *            stop() setAuto({silenceMs, waitMs}) cancel() keepOpen(真假)
+ *   beep(kind) vibrate(毫秒) keepAwake(真假) store.get/set
+ */
+(function (global) {
+  'use strict';
+
+  var AC = global.AudioContext || global.webkitAudioContext;
+
+  // ───── 事件 ─────
+  var listeners = {};
+  function on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); }
+  function emit(name, data) {
+    var ls = listeners[name] || [];
+    for (var i = 0; i < ls.length; i++) { try { ls[i](data); } catch (e) { console.error(e); } }
+  }
+
+  // 录音逻辑，浏览器和安卓壳共用。mic 只需要会 open(收到一小块声音时的回调) 和 close()
+  function createRecorder(mic) {
+    // ───── 录音（16kHz 单声道 PCM）+ 自动判断"说完了" ─────
+    var keep = false, rate = 48000;
+    var cap = null;          // 当前这一次录音
+    var pending = null;      // 麦克风还没打开时先记下的操作
+    var startSeq = 0;
+    var noise = 0.01;        // 环境噪音估计
+
+    function totalLen(chunks) { var n = 0; for (var i = 0; i < chunks.length; i++) n += chunks[i].length; return n; }
+
+    function onFrame(chunk, srcRate) {
+      if (!cap) return;
+      rate = srcRate;
+      var data = chunk, sum = 0, i;
+      for (i = 0; i < data.length; i++) sum += data[i] * data[i];
+      var rms = Math.sqrt(sum / data.length);
+      var ms = data.length / rate * 1000;
+      emit('level', Math.min(1, rms * 9));
+      cap.ms += ms;
+
+      if (cap.mode === 'hold') {                       // 按住说话：从按下录到松手
+        cap.chunks.push(chunk);
+        if (cap.ms > 30000) finish('ok');
+        return;
+      }
+      // 自动模式：等到有人说话才开始算，停顿够久就结束
+      var loud = rms > Math.max(0.018, noise * 3.2);
+      noise = loud ? noise * 0.995 + rms * 0.005 : noise * 0.9 + rms * 0.1;
+      if (!cap.speech) {
+        cap.pre.push(chunk);
+        if (cap.pre.length > 10) cap.pre.shift();      // 留住开口前约 0.4 秒，免得吃掉第一个字
+        cap.run = loud ? cap.run + 1 : 0;
+        if (cap.run >= 3) {
+          cap.speech = true; cap.chunks = cap.pre; cap.pre = []; cap.quiet = 0; cap.speechMs = 0;
+          emit('speech');
+        } else if (cap.waitMs && cap.ms > cap.waitMs) {
+          finish('nospeech');
+        }
+        return;
+      }
+      cap.chunks.push(chunk);
+      cap.speechMs += ms;
+      cap.quiet = loud ? 0 : cap.quiet + ms;
+      if (cap.quiet >= cap.silenceMs || cap.speechMs > 15000) finish('ok');
+    }
+
+    function toPcm16k(chunks, total, srcRate) {
+      var all = new Float32Array(total), off = 0, i, j;
+      for (i = 0; i < chunks.length; i++) { all.set(chunks[i], off); off += chunks[i].length; }
+      var ratio = srcRate / 16000, outLen = Math.floor(total / ratio), pcm = new Int16Array(outLen);
+      for (i = 0; i < outLen; i++) {
+        var s = Math.floor(i * ratio), en = Math.min(total, Math.floor((i + 1) * ratio)), acc = 0;
+        for (j = s; j < en; j++) acc += all[j];
+        var v = Math.max(-1, Math.min(1, acc / Math.max(1, en - s)));
+        pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+      return pcm.buffer;
+    }
+
+    function finish(reason) {
+      var c = cap;
+      if (!c) return;
+      cap = null;
+      emit('level', 0);
+      var srcRate = rate;
+      if (!keep) mic.close();
+      var out = { reason: reason, pcm: null };
+      if (reason === 'ok') {
+        var total = totalLen(c.chunks);
+        if (total / srcRate < 0.3) out.reason = 'short';
+        else out.pcm = toPcm16k(c.chunks, total, srcRate);
+      }
+      c.resolve(out);
+    }
+
+    function applyAuto(o) {
+      if (!cap) return;
+      cap.mode = 'auto';
+      cap.speech = false;
+      cap.pre = cap.chunks.slice(-10);
+      cap.chunks = [];
+      cap.run = 0; cap.ms = 0;
+      cap.silenceMs = o.silenceMs || 1000;
+      cap.waitMs = o.waitMs || 0;
+    }
+
+    return {
+      // mode: 'hold'（录到 stop() 为止）| 'auto'（自动判断说完）
+      // 结果 reason: ok | short（太短）| nospeech（等了 waitMs 没人说话）| cancel
+      start: function (opts) {
+        if (cap) finish('cancel');
+        var seq = ++startSeq;
+        var ops = pending = { stop: false, auto: null, cancel: false };
+        return mic.open(onFrame).then(function () {
+          return new Promise(function (resolve) {
+            if (pending === ops) pending = null;
+            if (seq !== startSeq || ops.cancel) { resolve({ reason: 'cancel', pcm: null }); return; }
+            cap = { mode: opts.mode, chunks: [], pre: [], ms: 0, run: 0, speech: false, quiet: 0, speechMs: 0,
+              silenceMs: opts.silenceMs || 1000, waitMs: opts.waitMs || 0, resolve: resolve };
+            if (ops.auto) applyAuto(ops.auto);
+            if (ops.stop) finish('ok');
+          });
+        });
+      },
+      stop: function () { if (cap) finish('ok'); else if (pending) pending.stop = true; },
+      setAuto: function (o) { if (cap) applyAuto(o); else if (pending) pending.auto = o; },
+      cancel: function () { if (cap) finish('cancel'); else if (pending) pending.cancel = true; },
+      keepOpen: function (flag) { keep = !!flag; if (!flag && !cap) mic.close(); }
+    };
+  }
+
+  // ───── 提示音 ─────
+  var beepCtx = null;
+  function beep(kind) {
+    try {
+      if (!AC) return;
+      beepCtx = beepCtx || new AC();
+      if (beepCtx.state === 'suspended') beepCtx.resume();
+      var o = beepCtx.createOscillator(), g = beepCtx.createGain(), t = beepCtx.currentTime;
+      o.frequency.value = kind === 'end' ? 520 : 880;
+      g.gain.setValueAtTime(0.07, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      o.connect(g); g.connect(beepCtx.destination);
+      o.start(t); o.stop(t + 0.15);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  // ═════════ 安卓壳 ═════════
+  function createNativeShell(bridge) {
+    function call(m, a) { try { return JSON.parse(bridge.call(m, JSON.stringify(a || {}))); } catch (e) { console.error(m, e); return {}; } }
+    function abs(u) { return u ? new URL(u, location.href).href : ''; }
+    var info = call('info'), says = {}, sayId = 0, micWait = null, micFrame = null;
+
+    global.__radioEvent = function (name, d) {
+      if (name === 'pcm') {
+        if (!micFrame) return;
+        var bin = atob(d.d), n = bin.length >> 1, f = new Float32Array(n), v;
+        for (var i = 0; i < n; i++) { v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); f[i] = (v > 32767 ? v - 65536 : v) / 32768; }
+        micFrame(f, 16000);
+      } else if (name === 'mic') {
+        var w = micWait; micWait = null;
+        if (w) { if (d.open) w.ok(); else w.no(new Error(d.error)); } else if (!d.open) emit('miclost');
+      } else if (name === 'said') {
+        if (says[d.id]) { says[d.id](); delete says[d.id]; }
+      } else emit(name, d);
+    };
+
+    function stopSay() { call('say.stop'); for (var k in says) { var f = says[k]; delete says[k]; f(); } }
+
+    return {
+      kind: 'android', info: info,
+      caps: { native: true, background: true, alarms: true, systemVolume: true },
+      on: on,
+      player: {
+        load: function (item, o) {
+          o = o || {};
+          var it = {}, k;
+          for (k in item) it[k] = item[k];
+          it.url = abs(item.url);
+          var next = o.next ? abs(o.next) : '';
+          // 网址里的花括号会被转义，要还原成模板
+          next = next.replace(/%7B/gi, '{').replace(/%7D/gi, '}');
+          call('player.load', { item: it, progress_url: abs(o.progress), next_template: next,
+            next_url: next.replace(/\{(\w+)\}/g, function (_, n) { return encodeURIComponent(item[n]); }) });
+        },
+        play: function () { call('player.play'); }, pause: function () { call('player.pause'); }, stop: function () { call('player.stop'); },
+        seekBy: function (s) { call('player.seekBy', { sec: s }); }, setRate: function (r) { call('player.rate', { rate: r }); },
+        duck: function (f) { call('player.duck', { on: !!f }); },
+        getVolume: function () { return call('volume.get').value || 0; },
+        setVolume: function (v) { return call('volume.set', { value: Math.max(0.1, Math.min(1, v)) }).value || 0; },
+        sleep: function (ms) { call('player.sleep', { ms: ms }); },
+        state: function () { return call('player.state'); }
+      },
+      // 服务器的语音合成不能用时，壳会用平板自带的朗读念 text
+      say: function (url) {
+        stopSay();
+        return new Promise(function (resolve) {
+          if (!url) { resolve(); return; }
+          var id = ++sayId, m = /[?&]text=([^&]*)/.exec(url), text = '';
+          try { text = m ? decodeURIComponent(m[1]) : ''; } catch (e) { /* 忽略 */ }
+          says[id] = resolve;
+          setTimeout(function () { if (says[id]) { delete says[id]; resolve(); } }, 90000);
+          call('say', { id: id, url: abs(url), text: text });
+        });
+      },
+      stopSay: stopSay,
+      recorder: createRecorder({
+        open: function (onFrame) {
+          micFrame = onFrame;
+          return new Promise(function (ok, no) { micWait = { ok: ok, no: no }; call('mic.open', { source: 'recognition' }); });
+        },
+        close: function () { micFrame = null; call('mic.close'); }
+      }),
+      alarms: { refresh: function () { call('alarms.refresh'); }, dismiss: function () { call('alarms.dismiss'); } },
+      beep: beep, vibrate: function (ms) { call('vibrate', { ms: ms }); }, keepAwake: function (f) { call('awake', { on: !!f }); },
+      store: { get: function (k) { return call('store.get', { key: k }).value; }, set: function (k, v) { call('store.set', { key: k, value: v }); } },
+      ready: function () { call('ready'); }, reload: function () { call('reload', { force: true }); }, setup: function () { call('setup'); }
+    };
+  }
+
+  // ═════════ 普通浏览器 ═════════
+  function createWebShell() {
+    var main = document.getElementById('aMain');
+    var sayEl = document.getElementById('aSay');
+
+    // ───── 节目播放 ─────
+    var hls = null, volume = 1, ducked = false, item = null, status = 'idle', rate = 1;
+
+    function applyVolume() { main.volume = ducked ? Math.min(volume, 0.12) : volume; }
+    function emitPlayer() {
+      emit('player', { status: status, position: main.currentTime || 0,
+        duration: isFinite(main.duration) ? main.duration : 0, live: !!(item && item.live) });
+    }
+    function setStatus(s) { status = s; emitPlayer(); }
+    function destroyHls() { if (hls) { try { hls.destroy(); } catch (e) { /* 忽略 */ } hls = null; } }
+
+    var player = {
+      load: function (it) {
+        destroyHls();
+        main.pause();
+        item = it;
+        setStatus('loading');
+        var url = it.url;
+        if (url.indexOf('.m3u8') >= 0 && global.Hls && global.Hls.isSupported()) {
+          hls = new global.Hls({ liveSyncDurationCount: 3 });
+          // 网页里电台流有跨域限制，经后端转发；安卓壳的原生播放器直接播原地址
+          hls.loadSource(/^https?:/.test(url) ? '/api/hls?u=' + encodeURIComponent(url) : url);
+          hls.attachMedia(main);
+          hls.on(global.Hls.Events.ERROR, function (_, d) { if (d && d.fatal && item === it) setStatus('error'); });
+        } else {
+          main.src = url;
+        }
+        applyVolume();
+        var onMeta = function () {
+          main.removeEventListener('loadedmetadata', onMeta);
+          if (item !== it) return;
+          if (it.start_at > 0 && !it.live) { try { main.currentTime = it.start_at; } catch (e) { /* 忽略 */ } }
+          main.playbackRate = it.live ? 1 : rate;
+        };
+        main.addEventListener('loadedmetadata', onMeta);
+        var p = main.play();
+        if (p && p.catch) {
+          p.catch(function (e) {
+            if (item !== it || !e) return;
+            if (e.name === 'NotAllowedError') setStatus('paused');      // 浏览器不让自动出声，等用户点一下
+            else if (e.name !== 'AbortError') setStatus('error');
+          });
+        }
+      },
+      play: function () { if (!item) return; var p = main.play(); if (p && p.catch) p.catch(function () {}); },
+      pause: function () { main.pause(); },
+      stop: function () {
+        destroyHls(); main.pause(); item = null;
+        main.removeAttribute('src');
+        try { main.load(); } catch (e) { /* 忽略 */ }
+        setStatus('idle');
+      },
+      seekBy: function (sec) {
+        if (!item || item.live || !isFinite(main.duration)) return;
+        main.currentTime = Math.max(0, Math.min(main.duration - 1, main.currentTime + sec));
+        emitPlayer();
+      },
+      setRate: function (r) { rate = r; if (item && !item.live) main.playbackRate = r; },
+      setVolume: function (v) { volume = Math.max(0.1, Math.min(1, v)); applyVolume(); return volume; },
+      getVolume: function () { return volume; },
+      duck: function (flag) { ducked = !!flag; applyVolume(); }
+    };
+
+    main.addEventListener('playing', function () { if (item) setStatus('playing'); });
+    main.addEventListener('pause', function () {
+      // 切换节目时也会触发 pause，那时已经在加载下一个了（main.paused 为假），不算暂停
+      if (item && main.paused && !main.ended && status !== 'error') setStatus('paused');
+    });
+    main.addEventListener('waiting', function () { if (item && status !== 'error') setStatus('loading'); });
+    main.addEventListener('ended', function () { if (item) setStatus('ended'); });
+    main.addEventListener('error', function () { if (item && main.getAttribute('src')) setStatus('error'); });
+    main.addEventListener('timeupdate', function () { if (item) emitPlayer(); });
+
+    // ───── 确认语播报 ─────
+    var sayDone = null;
+    function stopSay() {
+      if (!sayDone) return;
+      var f = sayDone;
+      try { sayEl.pause(); } catch (e) { /* 忽略 */ }
+      f();
+    }
+    function say(url) {
+      stopSay();
+      return new Promise(function (resolve) {
+        if (!url) { resolve(); return; }
+        var finished = false, timer = null;
+        function fin() {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          sayEl.onended = sayEl.onerror = null;
+          if (sayDone === fin) sayDone = null;
+          resolve();
+        }
+        sayDone = fin;
+        timer = setTimeout(fin, 60000);            // 合成卡住时不要一直等
+        sayEl.onended = fin;
+        sayEl.onerror = fin;
+        sayEl.src = url;
+        sayEl.volume = Math.max(volume, 0.6);
+        var p = sayEl.play();
+        if (p && p.catch) p.catch(fin);
+      });
+    }
+
+    // ───── 麦克风（浏览器）─────
+    var mic = { ctx: null, stream: null, src: null, proc: null, opening: null };
+    var recorder = createRecorder({
+      open: function (onFrame) {
+        if (mic.proc) { if (mic.ctx.state === 'suspended') mic.ctx.resume(); return Promise.resolve(); }
+        if (mic.opening) return mic.opening;
+        if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('这个浏览器不支持录音'));
+        mic.opening = navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        }).then(function (stream) {
+          mic.opening = null;
+          mic.stream = stream;
+          mic.ctx = new AC();
+          mic.src = mic.ctx.createMediaStreamSource(stream);
+          mic.proc = mic.ctx.createScriptProcessor(2048, 1, 1);
+          mic.proc.onaudioprocess = function (e) { onFrame(new Float32Array(e.inputBuffer.getChannelData(0)), mic.ctx.sampleRate); };
+          mic.src.connect(mic.proc);
+          mic.proc.connect(mic.ctx.destination);
+          if (mic.ctx.state === 'suspended') mic.ctx.resume();
+        }, function (e) { mic.opening = null; throw e; });
+        return mic.opening;
+      },
+      close: function () {
+        if (!mic.proc) return;
+        try { mic.proc.disconnect(); mic.src.disconnect(); } catch (e) { /* 忽略 */ }
+        mic.stream.getTracks().forEach(function (t) { t.stop(); });
+        try { mic.ctx.close(); } catch (e) { /* 忽略 */ }
+        mic.proc = mic.src = mic.stream = mic.ctx = null;
+      }
+    });
+
+    // ───── 小东西 ─────
+    function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* 忽略 */ } }
+
+    var wake = null;
+    function keepAwake(flag) {
+      try {
+        if (flag && navigator.wakeLock && !wake) {
+          navigator.wakeLock.request('screen').then(function (w) { wake = w; }, function () {});
+        } else if (!flag && wake) { wake.release(); wake = null; }
+      } catch (e) { /* 忽略 */ }
+    }
+
+    var store = {
+      get: function (k) { try { return global.localStorage.getItem('radio.' + k); } catch (e) { return null; } },
+      set: function (k, v) { try { if (v === null) global.localStorage.removeItem('radio.' + k); else global.localStorage.setItem('radio.' + k, v); } catch (e) { /* 忽略 */ } }
+    };
+
+    return {
+      kind: 'web', info: {},
+      caps: { native: false, background: false, alarms: false, systemVolume: false },
+      on: on, player: player, say: say, stopSay: stopSay, recorder: recorder,
+      beep: beep, vibrate: vibrate, keepAwake: keepAwake, store: store
+    };
+  }
+
+  global.RadioShell = global.RadioBridge ? createNativeShell(global.RadioBridge) : createWebShell();
+})(window);

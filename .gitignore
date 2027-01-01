@@ -1,0 +1,25 @@
+# 密钥、签名
+.env
+*.jks
+keystore.properties
+site.properties
+local.properties
+# APK 里带着服务器地址和访问码
+*.apk
+# 家里的情况、需求和个人数据
+docs/
+精选清单.md
+demo/data/cache/
+demo/data/state.json
+demo/data/reminders.json
+demo/data/devices.json
+# 本机的东西
+.claude/
+preview/
+.venv/
+__pycache__/
+*.log
+.DS_Store
+android/.gradle/
+android/build/
+android/app/build/

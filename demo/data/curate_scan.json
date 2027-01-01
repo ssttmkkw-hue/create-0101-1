@@ -1,0 +1,542 @@
+[
+ {
+  "category": "评书",
+  "title": "隋唐演义",
+  "author": "单田芳",
+  "aliases": [
+   "隋唐",
+   "隋唐演义"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "白眉大侠",
+  "author": "单田芳",
+  "aliases": [
+   "白眉大侠"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "三侠五义",
+  "author": "单田芳",
+  "aliases": [
+   "三侠五义"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": [
+   {
+    "name": "三黑的奇幻漂流——新三侠五义",
+    "artist": "亲爱的葡萄_8u",
+    "feed": "http://www.ximalaya.com/album/19423133.xml",
+    "episodes": 34,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "三侠五义1",
+    "last_title": "三黑的奇幻漂流34",
+    "score": 13.6
+   }
+  ],
+  "manual": true,
+  "note": "搜到的不是这部书（是同名新编/别的历史节目）"
+ },
+ {
+  "category": "评书",
+  "title": "童林传",
+  "author": "单田芳",
+  "aliases": [
+   "童林传"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "乱世枭雄",
+  "author": "单田芳",
+  "aliases": [
+   "乱世枭雄",
+   "张作霖"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": [
+   {
+    "name": "乱世枭雄录：野心家的游戏法则 | 两千年江山改色",
+    "artist": "和声入耳",
+    "feed": "https://www.ximalaya.com/album/127938712.xml",
+    "episodes": 144,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "1.【陈胜】暴雨与鱼阳",
+    "last_title": "144.【朱元璋】托钵问佛",
+    "score": 15.4
+   },
+   {
+    "name": "乱世枭雄杜月笙",
+    "artist": "江湖叨客",
+    "feed": "http://www.ximalaya.com/album/3178593.xml",
+    "episodes": 55,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "就等你啦！欢迎你来！",
+    "last_title": "01杜月笙-枭雄的出生",
+    "score": 13.9
+   },
+   {
+    "name": "乱世枭雄",
+    "artist": "朱正宏",
+    "feed": "https://anchor.fm/s/518bb8c4/podcast/rss",
+    "episodes": 2,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "乱世枭雄-----单田芳",
+    "last_title": "乱世枭雄2",
+    "score": 13.0
+   }
+  ],
+  "manual": true,
+  "note": "搜到的不是这部书（是同名新编/别的历史节目）"
+ },
+ {
+  "category": "评书",
+  "title": "水浒传",
+  "author": "单田芳",
+  "aliases": [
+   "水浒",
+   "水浒传"
+  ],
+  "latest": false,
+  "pick": 2,
+  "candidates": [
+   {
+    "name": "文渊听书｜水浒传·逼上梁山",
+    "artist": "苏折灰太",
+    "feed": "https://www.ximalaya.com/album/128429894.xml",
+    "episodes": 141,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "001_一个瘟疫和一个皇帝的体面",
+    "last_title": "117_宋江为何非要打祝家庄",
+    "score": 15.3
+   },
+   {
+    "name": "耳听新《水浒传》| 免费速听整部水浒故事",
+    "artist": "岩谷绘声",
+    "feed": "http://www.ximalaya.com/album/43615640.xml",
+    "episodes": 123,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "耳听《水浒传》第1回 洪太尉误闯伏魔殿，放出一百零八天罡地煞星",
+    "last_title": "1月31日，预备发布耳听《楚汉传奇》请移步主页选择专辑收听！",
+    "score": 15.1
+   },
+   {
+    "name": "水浒传",
+    "artist": "旺仔有声小说",
+    "feed": "https://papi.qingting.fm/podcast/channels/12133",
+    "episodes": 120,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "001_第一回王教头私走延安府九纹龙大闹史家村",
+    "last_title": "120_第一百二十回玄女宫神摄天书梁山泊雷轰石碣",
+    "score": 15.0
+   },
+   {
+    "name": "唠嗑讲故事之水浒传",
+    "artist": "东北贼大王",
+    "feed": "https://www.ximalaya.com/album/76471904.xml",
+    "episodes": 119,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "唠嗑讲故事之水浒传，洪太尉擅闯伏魔殿",
+    "last_title": "唠嗑讲故事之水浒传，徽宗帝梦游梁山泊（下），完结",
+    "score": 15.0
+   }
+  ],
+  "manual": true,
+  "note": "按回目讲的完整版"
+ },
+ {
+  "category": "评书",
+  "title": "岳飞传",
+  "author": "刘兰芳",
+  "aliases": [
+   "岳飞传",
+   "说岳",
+   "说岳全传"
+  ],
+  "latest": false,
+  "pick": 0,
+  "candidates": [
+   {
+    "name": "说岳全传｜岳飞传全集｜ 经典评书 | 历史 |",
+    "artist": "吉祥如意_h6j",
+    "feed": "https://www.ximalaya.com/album/118554180.xml",
+    "episodes": 190,
+    "first_ok": true,
+    "last_ok": false,
+    "who_match": false,
+    "kind": "",
+    "first_title": "第01回上-天遣赤须龙下界 佛谪金翅鸟降凡",
+    "last_title": "完结：第80回2-表精忠墓顶加封 证因果大鹏归位",
+    "score": 17.2
+   },
+   {
+    "name": "说岳全传",
+    "artist": "白云出岫",
+    "feed": "https://www.ximalaya.com/album/87472168.xml",
+    "episodes": 189,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "宋史_岳飞传",
+    "last_title": "说岳全传_80_表精忠墓顶加封 证因果大鹏归位2",
+    "score": 16.1
+   }
+  ]
+ },
+ {
+  "category": "评书",
+  "title": "杨家将",
+  "author": "刘兰芳",
+  "aliases": [
+   "杨家将"
+  ],
+  "latest": false,
+  "pick": 0,
+  "candidates": [
+   {
+    "name": "唠嗑讲故事之杨家将",
+    "artist": "东北贼大王",
+    "feed": "https://www.ximalaya.com/album/78661714.xml",
+    "episodes": 100,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "唠嗑讲故事之杨家将，金銮殿王苞动本",
+    "last_title": "唠嗑讲故事之杨家将，天门阵大破辽兵（完结）",
+    "score": 14.7
+   }
+  ]
+ },
+ {
+  "category": "评书",
+  "title": "三国演义",
+  "author": "袁阔成",
+  "aliases": [
+   "三国",
+   "三国演义"
+  ],
+  "latest": false,
+  "pick": 0,
+  "candidates": [
+   {
+    "name": "三国演义 | 经典评书系列（小熊有声）",
+    "artist": "小熊有声",
+    "feed": "http://www.ximalaya.com/album/44599381.xml",
+    "episodes": 146,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "三国演义 花絮 经典评书三国（小熊有声）",
+    "last_title": "三国演义 147 经典评书三国（小熊有声）",
+    "score": 19.4
+   },
+   {
+    "name": "唠嗑讲故事之三国演义",
+    "artist": "东北贼大王",
+    "feed": "https://www.ximalaya.com/album/81037286.xml",
+    "episodes": 20,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "唠嗑讲故事之三国演义，十常侍叛乱桃园三结义",
+    "last_title": "唠嗑讲故事之三国演义，三上卧龙冈 妙对隆中策",
+    "score": 13.3
+   },
+   {
+    "name": "我读你听《三国演义》",
+    "artist": "一锅红烧肉啊",
+    "feed": "https://www.ximalaya.com/album/101498602.xml",
+    "episodes": 13,
+    "first_ok": true,
+    "last_ok": true,
+    "who_match": false,
+    "kind": "",
+    "first_title": "1.宴桃园豪杰三结义，鞭督邮张飞闹驿馆",
+    "last_title": "13.诸葛亮舌战群儒，鲁子敬力排众议",
+    "score": 13.2
+   }
+  ]
+ },
+ {
+  "category": "评书",
+  "title": "东汉演义",
+  "author": "连丽如",
+  "aliases": [
+   "东汉演义",
+   "东汉"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "小八义",
+  "author": "田连元",
+  "aliases": [
+   "小八义"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "明英烈",
+  "author": "单田芳",
+  "aliases": [
+   "明英烈"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "单田芳评书",
+  "author": "单田芳",
+  "aliases": [
+   "单田芳"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "刘兰芳评书",
+  "author": "刘兰芳",
+  "aliases": [
+   "刘兰芳"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "评书",
+  "title": "评书连播",
+  "author": "",
+  "aliases": [
+   "评书"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "相声",
+  "title": "侯宝林相声",
+  "author": "侯宝林",
+  "aliases": [
+   "侯宝林"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "相声",
+  "title": "马三立相声",
+  "author": "马三立",
+  "aliases": [
+   "马三立"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "相声",
+  "title": "刘宝瑞单口相声",
+  "author": "刘宝瑞",
+  "aliases": [
+   "刘宝瑞",
+   "单口相声"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "相声",
+  "title": "郭德纲于谦相声",
+  "author": "郭德纲",
+  "aliases": [
+   "郭德纲",
+   "于谦",
+   "德云社"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "相声",
+  "title": "马季相声",
+  "author": "马季",
+  "aliases": [
+   "马季"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "历史",
+  "title": "易中天品三国",
+  "author": "易中天",
+  "aliases": [
+   "品三国",
+   "易中天"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "历史",
+  "title": "明朝那些事儿",
+  "author": "",
+  "aliases": [
+   "明朝那些事",
+   "明朝那些事儿"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "历史",
+  "title": "史记故事",
+  "author": "",
+  "aliases": [
+   "史记"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "历史",
+  "title": "中国通史",
+  "author": "",
+  "aliases": [
+   "中国通史",
+   "通史"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "历史",
+  "title": "野史下酒",
+  "author": "",
+  "aliases": [
+   "野史下酒",
+   "野史"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "新闻",
+  "title": "联合国新闻",
+  "author": "",
+  "aliases": [
+   "联合国新闻"
+  ],
+  "latest": true,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "新闻",
+  "title": "新闻联播",
+  "author": "",
+  "aliases": [
+   "新闻联播"
+  ],
+  "latest": true,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "新闻",
+  "title": "央广新闻",
+  "author": "",
+  "aliases": [
+   "中国之声",
+   "央广新闻"
+  ],
+  "latest": true,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "养生",
+  "title": "黄帝内经",
+  "author": "",
+  "aliases": [
+   "黄帝内经",
+   "养生"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ },
+ {
+  "category": "戏曲",
+  "title": "京剧名段",
+  "author": "",
+  "aliases": [
+   "京剧"
+  ],
+  "latest": false,
+  "pick": -1,
+  "candidates": []
+ }
+]

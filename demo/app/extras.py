@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 import httpx
 
-from . import config, content, llm, resources, voice
+from . import config, content, llm, resources
 
 log = logging.getLogger("extras")
 UA = {"User-Agent": "BabaRadio/1.0 (podcast client)"}
@@ -125,8 +125,7 @@ async def _make_detail(query: str, key: str) -> dict:
             script = await llm.write(DETAIL_SYSTEM, prompt)
         except llm.LLMUnavailable:
             script = f"{best['title']}。{body[:400]}"
-    path = await voice.tts_file(script, config.CACHE / "ai")
-    meta = {"query": query, "title": best["title"] if best else "", "script": script, "file": path.name,
+    meta = {"query": query, "title": best["title"] if best else "", "script": script,
             "made_at": time.time()}
     (config.CACHE / "ai" / f"{key}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), "utf-8")
     return meta

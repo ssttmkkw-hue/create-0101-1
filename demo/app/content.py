@@ -110,12 +110,19 @@ async def _make_news(topic: str) -> dict:
         log.warning("AI 写稿不可用，用模板: %s", e)
         script, writer = fallback_news_script(items), "模板"
     t1 = time.time()
-    path = await voice.tts_file(script, config.CACHE / "news")
-    meta = {"topic": topic, "script": script, "file": path.name, "made_at": time.time(), "writer": writer,
-            "news_count": len(items), "write_sec": round(t1 - t0, 1), "tts_sec": round(time.time() - t1, 1)}
+    meta = {"topic": topic, "script": script, "made_at": time.time(), "writer": writer,
+            "news_count": len(items), "write_sec": round(t1 - t0, 1)}
     (config.CACHE / "news" / f"latest_{topic}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), "utf-8")
     log.info("新闻早报生成完毕: %s", {k: v for k, v in meta.items() if k != "script"})
     return meta
+
+
+async def audio(script: str, folder: str):
+    """稿子合成成音频文件（要花钱）。平板自带朗读能用时走不到这里；听的人中途走开也合成完，免得白花。"""
+    key = f"audio:{folder}:{hash(script)}"
+    if key not in _jobs or _jobs[key].done():
+        _jobs[key] = asyncio.create_task(voice.tts_file(script, config.CACHE / folder))
+    return await asyncio.shield(_jobs[key])
 
 
 async def news(topic: str = "综合", force: bool = False) -> dict:
@@ -123,7 +130,7 @@ async def news(topic: str = "综合", force: bool = False) -> dict:
     f = config.CACHE / "news" / f"latest_{topic}.json"
     if not force and f.exists():
         meta = json.loads(f.read_text("utf-8"))
-        if time.time() - meta["made_at"] < NEWS_TTL and (config.CACHE / "news" / meta["file"]).exists():
+        if time.time() - meta["made_at"] < NEWS_TTL:
             return meta
     key = f"news:{topic}"
     if key not in _jobs or _jobs[key].done():
@@ -144,8 +151,7 @@ async def _make_program(topic: str, key: str) -> dict:
 开头一句话点题，结尾一句话总结；
 只输出要念出来的正文，不要标题、编号、星号、括号或任何格式符号。"""
     script = await llm.write(PROGRAM_SYSTEM, prompt)
-    path = await voice.tts_file(script, config.CACHE / "ai")
-    meta = {"topic": topic, "script": script, "file": path.name, "made_at": time.time()}
+    meta = {"topic": topic, "script": script, "made_at": time.time()}
     (config.CACHE / "ai" / f"{key}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), "utf-8")
     return meta
 

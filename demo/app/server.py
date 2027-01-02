@@ -209,6 +209,22 @@ async def mic_log():
     return list(_asr_log)
 
 
+_voice_log: deque = deque(maxlen=30)
+
+
+@app.get("/api/ui/voice")
+async def voice_log():
+    """平板自带朗读好不好用：在浏览器里打开看"""
+    return list(_voice_log)
+
+
+@app.post("/api/ui/voice")
+async def voice_report(info: dict):
+    _voice_log.append({"at": datetime.now(content.CST).strftime("%m-%d %H:%M:%S"),
+                       **{k: str(info.get(k, ""))[:40] for k in ("device", "ok", "ms", "chars")}})
+    return {"ok": True}
+
+
 @app.post("/api/asr")
 async def asr(request: Request, mic: str = "", peak: float = -1):
     pcm = await request.body()
@@ -231,15 +247,31 @@ async def asr(request: Request, mic: str = "", peak: float = -1):
 async def news_audio(topic: str = "综合"):
     try:
         meta = await content.news(topic)
+        return FileResponse(await content.audio(meta["script"], "news"))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, f"新闻生成失败: {e}") from e
-    return FileResponse(config.CACHE / "news" / meta["file"])
 
 
+# …/script 只给文字，由平板自带的朗读来念，不花合成的钱；地址和 …/audio 一一对应
 @app.get("/api/news/script")
 async def news_script(topic: str = "综合", force: bool = False):
-    meta = await content.news(topic, force=force)
-    return JSONResponse(meta)
+    try:
+        return JSONResponse(await content.news(topic, force=force))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"新闻生成失败: {e}") from e
+
+
+@app.get("/api/program/script")
+async def program_script(topic: str):
+    try:
+        return JSONResponse(await content.program(topic))
+    except llm.LLMUnavailable as e:
+        raise HTTPException(503, f"AI 讲堂需要配置 DeepSeek 或 Claude: {e}") from e
+
+
+@app.get("/api/news/detail/script")
+async def news_detail_script(q: str):
+    return JSONResponse(await extras.news_detail(q))
 
 
 @app.get("/api/program/audio")
@@ -248,13 +280,13 @@ async def program_audio(topic: str):
         meta = await content.program(topic)
     except llm.LLMUnavailable as e:
         raise HTTPException(503, f"AI 讲堂需要配置 DeepSeek 或 Claude: {e}") from e
-    return FileResponse(config.CACHE / "ai" / meta["file"])
+    return FileResponse(await content.audio(meta["script"], "ai"))
 
 
 @app.get("/api/news/detail/audio")
 async def news_detail_audio(q: str):
     meta = await extras.news_detail(q)
-    return FileResponse(config.CACHE / "ai" / meta["file"])
+    return FileResponse(await content.audio(meta["script"], "ai"))
 
 
 @app.get("/api/reminders/due")
@@ -317,12 +349,15 @@ async def hls_proxy(u: str):
 
 
 @app.get("/api/next_episode")
-async def next_episode(work_id: str, episode: int):
+async def next_episode(work_id: str, episode: int, voice: str = ""):
+    """voice=system：平板说自己会念，就不给合成地址，外壳会用自带朗读念 say"""
+    def url(t):
+        return "" if voice == "system" else tts_url(t)
     works = resources.scan_library()
     ep = resources.neighbor_episode(works, work_id, episode, 1)
     if ep is None:
         say = "这部书已经听完了。"
-        return {"say": say, "say_url": tts_url(say), "action": None}
+        return {"say": say, "say_url": url(say), "action": None}
     item, _ = resources.library_item(works, work_id, ep)
     say = f"接下来，第{ep}回。"
-    return {"say": say, "say_url": tts_url(say), "action": {"type": "play", "item": item}}
+    return {"say": say, "say_url": url(say), "action": {"type": "play", "item": item}}

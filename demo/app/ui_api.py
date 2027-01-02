@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "default_mode": "hold",            # hold 按住说话 | continuous 连续对话
     "continuous_idle_sec": 180,        # 连续对话多久没人说话自动退出
     "silence_ms": 1000,                # 说完停顿多久算结束
+    "voice": "system",                 # system 先用平板自带朗读（不花钱），念不了才用阿里云 | cloud 一直用阿里云
     "tiles": [                         # 首页快捷按钮（最多 4 个）
         {"label": "听新闻", "icon": "news", "cmd": "听今天的新闻"},
         {"label": "接着听", "icon": "play", "cmd": "接着听"},

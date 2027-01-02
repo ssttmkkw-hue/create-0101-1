@@ -21,7 +21,9 @@
   // ───── 事件 ─────
   var listeners = {};
   function on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); }
-  function emit(name, data) {
+  var gate = null;           // 逐句朗读时，底层播放器的状态不算数
+  function emit(name, data, own) {
+    if (gate && !own && gate(name)) return;
     var ls = listeners[name] || [];
     for (var i = 0; i < ls.length; i++) { try { ls[i](data); } catch (e) { console.error(e); } }
   }
@@ -188,11 +190,11 @@
         var w = micWait; micWait = null;
         if (w) { if (d.open) w.ok(); else w.no(new Error(d.error)); } else if (!d.open) emit('miclost');
       } else if (name === 'said') {
-        if (says[d.id]) { says[d.id](); delete says[d.id]; }
+        if (says[d.id]) { says[d.id](d.ok !== false); delete says[d.id]; }
       } else emit(name, d);
     };
 
-    function stopSay() { call('say.stop'); for (var k in says) { var f = says[k]; delete says[k]; f(); } }
+    function stopSay() { call('say.stop'); for (var k in says) { var f = says[k]; delete says[k]; f('stop'); } }
 
     return {
       kind: 'android', info: info,
@@ -231,6 +233,16 @@
         });
       },
       stopSay: stopSay,
+      // 自带朗读：不给地址，壳就直接用系统的。结果 true 念完 | false 念不了 | 'stop' 被打断
+      sysSay: function (text) {
+        stopSay();
+        return new Promise(function (resolve) {
+          var id = ++sayId;
+          says[id] = resolve;
+          setTimeout(function () { if (says[id]) { delete says[id]; call('say.stop'); resolve(false); } }, 15000 + text.length * 500);
+          call('say', { id: id, url: '', text: text });
+        });
+      },
       recorder: createRecorder({
         open: function (onFrame) {
           micFrame = onFrame;
@@ -357,6 +369,29 @@
       });
     }
 
+    // 浏览器自带的朗读
+    var sysDone = null;
+    function sysSay(text) {
+      stopSys();
+      return new Promise(function (resolve) {
+        var syn = global.speechSynthesis, zh = null;
+        var vs = syn ? syn.getVoices() : [];
+        for (var i = 0; i < vs.length; i++) if (/^(zh|cmn)[-_]?(CN|Hans)?/i.test(vs[i].lang) && !/HK|TW/i.test(vs[i].lang)) { zh = vs[i]; break; }
+        if (!zh) { resolve(false); return; }
+        var u = new global.SpeechSynthesisUtterance(text), timer;
+        function fin(ok) { if (sysDone !== fin) return; sysDone = null; clearTimeout(timer); resolve(ok); }
+        sysDone = fin;
+        u.voice = zh; u.lang = zh.lang; u.rate = 0.9; u.volume = Math.max(volume, 0.6);
+        u.onend = function () { fin(true); };
+        u.onerror = function () { fin(false); };
+        timer = setTimeout(function () { fin(false); syn.cancel(); }, 15000 + text.length * 500);
+        sysSay.keep = u;                           // 不留着会被回收，收不到念完的通知
+        syn.speak(u);
+      });
+    }
+    function stopSys() { if (sysDone) { sysDone('stop'); global.speechSynthesis.cancel(); } }
+    if (global.speechSynthesis) global.speechSynthesis.getVoices();
+
     // ───── 麦克风（浏览器）─────
     var mic = { ctx: null, stream: null, src: null, proc: null, opening: null };
     var recorder = createRecorder({
@@ -408,10 +443,162 @@
     return {
       kind: 'web', info: {},
       caps: { native: false, background: false, alarms: false, systemVolume: false },
-      on: on, player: player, say: say, stopSay: stopSay, recorder: recorder,
+      on: on, player: player, say: say, stopSay: function () { stopSys(); stopSay(); }, sysSay: sysSay, recorder: recorder,
       beep: beep, vibrate: vibrate, keepAwake: keepAwake, store: store
     };
   }
 
-  global.RadioShell = global.RadioBridge ? createNativeShell(global.RadioBridge) : createWebShell();
+  // ═════════ 先用自带朗读，念不了才用服务器合成 ═════════
+  // 短句直接念；新闻、讲堂只向服务器要稿子，一句一句念，对界面装得和普通节目一样（能暂停、快进、接着听）
+  function withSystemVoice(sh) {
+    var base = sh.player, baseSay = sh.say, baseStop = sh.stopSay, baseAwake = sh.keepAwake;
+    var first = true, fails = 0, told = false;
+    var R = null;                                  // 正在念的节目
+    var talking = 0, sayNo = 0, ducked = false, alarm = false, awake = false;
+    var CPS = 4;                                   // 估算每秒念几个字，用来显示时间
+
+    function usable() { return first && fails < 2; }
+    function report(ok, ms, n) {
+      if (ok && told) return;
+      told = ok;
+      fetch('/api/ui/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device: sh.info.device_id || 'web', ok: ok, ms: ms, chars: n }) }).then(null, function () {});
+    }
+    function speak(text) {
+      var t0 = Date.now();
+      return sh.sysSay(text).then(function (r) {
+        if (r === 'stop') return r;
+        var ms = Date.now() - t0;
+        if (r && text.length >= 6 && ms < 400) r = false;      // 一眨眼就"念完"了，其实没出声
+        fails = r ? 0 : fails + 1;
+        report(r, ms, text.length);
+        return r;
+      });
+    }
+
+    // ───── 短句 ─────
+    sh.say = function (url) {
+      var m = /[?&]text=([^&]*)/.exec(url || ''), text = '', my = talking = ++sayNo;
+      try { text = m ? decodeURIComponent(m[1]) : ''; } catch (e) { /* 忽略 */ }
+      sync();
+      var p = text && usable() ? speak(text).then(function (r) { return r === false && my === talking ? baseSay(url) : null; }) : baseSay(url);
+      return p.then(function () { if (my === talking) { talking = 0; sync(); } });
+    };
+    sh.stopSay = function () { if (talking) { talking = 0; baseStop(); sync(); } };
+
+    // ───── 长稿子 ─────
+    function split(script) {
+      var out = [], buf = '', parts = script.replace(/\s*\n\s*/g, '\n').match(/[^。！？；\n]+[。！？；\n]*["”』」]?/g) || [];
+      parts.forEach(function (s) {
+        if (buf && buf.length + s.length > 70) { out.push(buf); buf = ''; }
+        buf += s;
+      });
+      if (buf) out.push(buf);
+      return out.map(function (s) { return s.replace(/\n/g, ' ').trim(); }).filter(function (s) { return /[\u4e00-\u9fa5A-Za-z0-9]/.test(s); });
+    }
+    function pos() {
+      if (!R || !R.list) return R ? R.at : 0;
+      if (R.i >= R.list.length) return R.total;
+      var len = R.list[R.i].length / CPS;
+      return R.starts[R.i] + (R.busy ? Math.min(len, (Date.now() - R.t0) / 1000) : 0);
+    }
+    function status() { return !R.list && R.status !== 'error' ? 'loading' : R.status; }
+    function tell() { if (R) emit('player', { status: status(), position: pos(), duration: R.total || 0, live: false }, true); }
+    function save(force) {
+      if (!sh.caps.native || !R || !R.list || !R.o.progress) return;      // 网页版由界面自己上报
+      if (!force && Date.now() - R.saved < 10000) return;
+      R.saved = Date.now();
+      fetch(R.o.progress, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: R.item, position: pos() }) }).then(null, function () {});
+    }
+    function light() { baseAwake(awake || !!(R && R.status === 'playing')); }      // 念的时候不熄屏，熄了系统可能让它停下
+    function hush() { if (R && R.busy) { R.busy = false; R.seq++; if (!talking) baseStop(); } }
+    // 该念就念，该停就停：暂停了、在跟人说话、在响提醒时都不念；停下再念从这一句开头念
+    function sync() {
+      if (!R || !R.list) return;
+      var go = R.status === 'playing' && !talking && !ducked && !alarm;
+      if (!go) { hush(); return; }
+      if (R.busy) return;
+      if (R.i >= R.list.length) { R.status = 'ended'; save(true); tell(); light(); return; }
+      var me = R, seq = ++R.seq;
+      R.busy = true; R.t0 = Date.now();
+      speak(R.list[R.i]).then(function (r) {
+        if (R !== me || seq !== me.seq) return;
+        me.busy = false;
+        if (r === true) me.i++;
+        else if (r === false && fails >= 2) { toCloud(); return; }
+        sync();
+      });
+    }
+    function toCloud() {                           // 自带朗读念不了：改放服务器合成的
+      var me = R, it = {}, k;
+      for (k in me.item) it[k] = me.item[k];
+      it.start_at = pos();
+      drop();
+      base.load(it, me.o);
+      if (me.status !== 'playing') base.pause();
+      if (ducked) base.duck(true);
+    }
+    function drop() { if (R) { hush(); clearInterval(R.timer); R = null; light(); } }
+    gate = function (name) { return name === 'player' && !!R; };
+
+    function load(item, o) {
+      var left = sh.caps.native && base.state ? (base.state().sleep_at || 0) - Date.now() : 0;
+      drop();
+      if (!usable() || (item.kind !== 'news' && item.kind !== 'ai') || !/\/audio\?/.test(item.url)) { base.load(item, o); return; }
+      var me = R = { item: item, o: o || {}, list: null, starts: [], total: 0, i: 0, at: item.start_at || 0, status: 'playing', busy: false, seq: 0, t0: 0, saved: 0 };
+      base.stop();
+      if (left > 0) base.sleep(left);              // 停掉上一个节目会把定时关闭也清掉，补回来
+      me.timer = setInterval(function () { if (R === me && me.list && me.status === 'playing') { tell(); save(false); } }, 1000);
+      light(); tell();
+      fetch(item.url.replace('/audio?', '/script?')).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+        if (R !== me) return;
+        var list = split(j.script || '');
+        if (!list.length) throw new Error('空稿子');
+        list.forEach(function (s) { me.starts.push(me.total); me.total += s.length / CPS; });
+        me.list = list;
+        jump(me.at < me.total - 5 ? me.at : 0);
+      }).then(null, function (e) { console.error(e); if (R === me) { me.status = 'error'; tell(); light(); } });
+    }
+    function jump(sec) {
+      hush();
+      var i = 0;
+      while (i < R.list.length - 1 && R.starts[i + 1] <= sec + 0.01) i++;
+      R.i = i;
+      sync(); tell();
+    }
+
+    var p = {}, k;
+    for (k in base) p[k] = base[k];
+    p.load = load;
+    p.play = function () { if (!R) { base.play(); return; } if (R.status === 'error') { load(R.item, R.o); return; } R.status = 'playing'; light(); sync(); tell(); };
+    p.pause = function () { if (!R) { base.pause(); return; } if (R.status !== 'playing') return; save(true); R.status = 'paused'; sync(); light(); tell(); };
+    p.stop = function () { if (R) { save(true); drop(); } base.stop(); };
+    p.seekBy = function (s) {
+      if (!R) { base.seekBy(s); return; }
+      if (!R.list) return;
+      var i = R.i, to = Math.max(0, pos() + s);
+      if (R.status === 'ended') return;
+      jump(to);
+      if (s > 0 && R.i === i && i < R.list.length - 1) jump(R.starts[i + 1]);      // 一句很长时，快进至少跳到下一句
+    };
+    p.duck = function (f) { ducked = !!f; base.duck(f); sync(); };
+    p.reading = function () { return !!R; };
+    if (base.state) p.state = function () {
+      return R ? { status: status(), position: pos(), duration: R.total, live: false, item: R.item, sleep_at: base.state().sleep_at } : base.state();
+    };
+    sh.player = p;
+    sh.keepAwake = function (f) { awake = !!f; light(); };
+    sh.preferSystemVoice = function (f) { first = !!f; };
+    sh.systemVoice = function () { return !first ? 'off' : fails >= 2 ? 'bad' : told ? 'ok' : 'unknown'; };
+    sh.tryVoice = function (text) {
+      var my = talking = ++sayNo;
+      fails = 0; told = false; sync(); baseStop();
+      return speak(text).then(function (r) { if (r === false) fails = 2; if (my === talking) { talking = 0; sync(); } return r; });
+    };
+    on('sleep', function () { p.pause(); });
+    on('alarm', function (d) { alarm = !d.end; sync(); });
+    return sh;
+  }
+
+  global.RadioShell = withSystemVoice(global.RadioBridge ? createNativeShell(global.RadioBridge) : createWebShell());
 })(window);

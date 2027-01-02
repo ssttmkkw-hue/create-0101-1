@@ -15,7 +15,7 @@
 
   var S = {
     cfg: {                         // 服务器没连上时先用这份；连上后以 /api/ui/config 为准
-      font_scale: 'standard', default_mode: 'hold', continuous_idle_sec: 180, silence_ms: 1000,
+      font_scale: 'standard', default_mode: 'hold', continuous_idle_sec: 180, silence_ms: 1000, voice: 'system',
       tiles: [
         { label: '听新闻', icon: 'news', cmd: '听今天的新闻' }, { label: '接着听', icon: 'play', cmd: '接着听' },
         { label: '评书', icon: 'book', open: '评书' }, { label: '广播', icon: 'radio', open: '广播' }
@@ -87,6 +87,7 @@
   function applyConfig() {
     var fs = Shell.store.get('fs') || S.cfg.font_scale || 'standard';
     document.documentElement.className = 'fs-' + fs;
+    Shell.preferSystemVoice(S.cfg.voice !== 'cloud');
     renderTiles();
     renderLink();
   }
@@ -97,7 +98,7 @@
       if (S.loadedVersion === null) S.loadedVersion = Shell.info.ui_version || cfg.ui_version;     // 壳里可能是存下来的旧界面，以实际打开的为准
       applyConfig();
       // 服务器上的界面更新了：没在说话、（网页里）没在播节目时自动刷新拿新版
-      if (cfg.ui_version !== S.loadedVersion && cfg.ui_version !== Shell.info.bad_ui_version && S.voice === 'idle' && (Shell.caps.native || !isPlaying())) location.reload();
+      if (cfg.ui_version !== S.loadedVersion && cfg.ui_version !== Shell.info.bad_ui_version && S.voice === 'idle' && ((Shell.caps.native && !Shell.player.reading()) || !isPlaying())) location.reload();
     }, function () { S.online = false; renderLink(); });
   }
 
@@ -143,6 +144,7 @@
     $('plArtIco').setAttribute('href', '#i-' + (!c ? 'book' : c.kind === 'radio' ? 'radio' : c.kind === 'news' ? 'news' : c.kind === 'ai' ? 'hist' : 'book'));
     var seekable = !!(c && !c.live), skippable = !!(c && (c.kind === 'library' || c.kind === 'radio'));
     $('plBack15').disabled = $('plFwd30').disabled = $('plRate').disabled = !seekable;
+    if (Shell.player.reading()) $('plRate').disabled = true;      // 自带朗读的语速、音色在手机的系统设置里调
     $('plPrev').disabled = $('plNext').disabled = !skippable;
     $('plRate').textContent = S.rateIdx ? RATES[S.rateIdx].t : '语速';
     $('plRate').className = 'tool' + (S.rateIdx ? ' on' : '');
@@ -165,7 +167,7 @@
     S.p = { status: 'loading', position: 0, duration: 0, live: !!item.live };
     Shell.player.duck(false);
     Shell.player.load(item, { progress: '/api/progress',
-      next: item.kind === 'library' ? '/api/next_episode?work_id={work_id}&episode={episode}' : '' });
+      next: item.kind === 'library' ? '/api/next_episode?work_id={work_id}&episode={episode}' + (Shell.systemVoice() === 'ok' ? '&voice=system' : '') : '' });
     renderNow();
   }
 
@@ -581,6 +583,7 @@
       '界面版本：<b>' + esc(S.loadedVersion || '未知') + '</b>' + (S.cfg.ui_version && S.cfg.ui_version !== S.loadedVersion ? '（服务器上有新版 ' + esc(S.cfg.ui_version) + '）' : '') + '<br>' +
       '外壳：<b>' + (Shell.caps.native ? '安卓壳 ' + esc(Shell.info.shell_version) + '，设备 ' + esc(Shell.info.device_id) : '普通浏览器（没有后台播放和系统闹钟）') + '</b><br>' +
       '语音识别：<b>' + (S.cfg.asr ? '已接通' : '服务器还没配置，只能打字和点按钮') + '</b><br>' +
+      '朗读：<b>' + ({ ok: '手机自带（不花钱）', bad: '手机自带的念不了，用阿里云', off: '阿里云', unknown: '还没试过' })[Shell.systemVoice()] + '</b><br>' +
       'AI：<b>' + (S.cfg.ai ? '已接通' : '没配置，只认固定说法') + '</b><br>' +
       '屏幕：<b>' + window.innerWidth + '×' + window.innerHeight + '</b>　浏览器内核：<b>' + (m ? 'Chrome ' + m[1] : '未知') + '</b>';
     var b = $('infoFs').children;
@@ -655,6 +658,12 @@
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { hd.addEventListener(n, function () { clearTimeout(lp); }); });
     $('infoClose').addEventListener('click', function () { $('info').hidden = true; });
     $('infoReload').addEventListener('click', function () { if (Shell.reload) Shell.reload(); else location.reload(); });
+    $('infoVoice').addEventListener('click', function () {
+      Shell.tryVoice('您好，这是手机自带的声音，您听得清楚吗？').then(function (r) {
+        openInfo();
+        if (r === false) toast('手机自带的朗读念不了中文', 4000);
+      });
+    });
     $('infoSetup').addEventListener('click', function () { Shell.setup(); });
     $('infoFs').addEventListener('click', function (e) {
       var b = e.target.closest('[data-fs]');

@@ -34,6 +34,9 @@
     <symbol id="i-volm" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4zM16 12h5"/></symbol>
     <symbol id="i-volp" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4zM16 12h5M18.500 9.500v5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.200"/><circle cx="9" cy="17" r="2.200"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S4 15 4 9.500A4.300 4.300 0 0 1 12 7.300 4.300 4.300 0 0 1 20 9.500C20 15 12 20 12 20z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 19 17h-7l-4.500 3.500V17H5a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 5 5zM8 11h.01M12 11h.01M16 11h.01"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   </defs>
 </svg>
@@ -97,6 +100,12 @@
       <button class="fab float" data-act="talk" aria-label="说话"><svg class="i"><use href="#i-mic"/></svg></button>
     </section>
 
+    <!-- ══ 设置 ══ -->
+    <section class="view page" id="v-settings" hidden>
+      <div class="pagehd"><h2>设置</h2></div>
+      <div class="scroll" id="setBody"></div>
+    </section>
+
     <!-- ══ 播放页 ══ -->
     <section class="view page player" id="v-player" hidden>
       <div class="pagehd"><button class="backbtn" id="plBack"><svg class="i"><use href="#i-back"/></svg>返回</button></div>
@@ -131,6 +140,7 @@
     <button data-view="home" class="on"><svg class="i"><use href="#i-home"/></svg>首页</button>
     <button data-view="catalog"><svg class="i"><use href="#i-grid"/></svg>节目</button>
     <button data-view="reminders"><svg class="i"><use href="#i-bell"/></svg>提醒</button>
+    <button data-view="settings"><svg class="i"><use href="#i-gear"/></svg>设置</button>
   </nav>
 </div>
 

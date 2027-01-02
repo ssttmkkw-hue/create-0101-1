@@ -38,6 +38,10 @@ DEFAULT_CONFIG = {
         {"label": "广播", "icon": "radio", "open": "广播"},
     ],
     "topics": ["赤壁之战", "楚汉相争", "安史之乱", "郑和下西洋"],   # 历史讲堂里的现成题目
+    "health": ["老年人冬天怎么保暖", "怎么睡个好觉", "血压高平时吃饭要注意什么", "在家能做的简单活动", "常见的骗局怎么防", "家常炖菜怎么做好吃"],
+    "stories": ["牛郎织女的故事", "白蛇传的故事", "哪吒闹海的故事", "孟姜女的故事", "八仙过海的故事", "包公断案的故事"],
+    "asks": ["讲个笑话", "猜个谜语", "今天天气怎么样", "现在几点了", "最近是什么节气", "陪我聊聊天"],
+    "wake": True,                      # 连续对话时先叫名字才算数（平板上的设置页可以改）
     "genres": [{"label": "来段相声", "cmd": "来段相声"}, {"label": "听段豫剧", "cmd": "想听段豫剧"},
                {"label": "听段京剧", "cmd": "想听段京剧"}],
 }
@@ -102,6 +106,12 @@ async def ui_catalog():
             {"type": "cmd", "id": g["cmd"], "title": g["label"], "sub": "", "icon": "note"}
             for g in (cfg.get("genres") or [])]},
     ]
+    if cfg["ai"]:
+        def asks(cid, icon, key, pre):
+            return {"id": cid, "icon": icon, "items": [{"type": "cmd", "id": pre + t, "title": t, "sub": "", "icon": icon}
+                                                       for t in (cfg.get(key) or [])]}
+        cats += [c for c in (asks("健康生活", "heart", "health", "讲讲"), asks("民间故事", "moon", "stories", "讲讲"),
+                             asks("问一问", "chat", "asks", "")) if c["items"]]
     known = {"评书", "历史", "相声", "戏曲"}
     other = [_work_entry(w, prog.get(w["id"])) for w in works.values() if w["category"] not in known]
     if other:

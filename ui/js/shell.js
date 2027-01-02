@@ -73,6 +73,7 @@
       cap.chunks.push(chunk);
       cap.speechMs += ms;
       cap.quiet = loud ? 0 : cap.quiet + ms;
+      if (cap.maxMs && cap.speechMs > cap.maxMs) { finish('toolong'); return; }      // 等人叫名字时，说个没完的多半是电视
       if (cap.quiet >= cap.silenceMs || cap.speechMs > 15000) finish('ok');
     }
 
@@ -142,7 +143,7 @@
             if (pending === ops) pending = null;
             if (seq !== startSeq || ops.cancel) { resolve({ reason: 'cancel', pcm: null }); return; }
             cap = { mode: opts.mode, chunks: [], pre: [], ms: 0, run: 0, speech: false, quiet: 0, speechMs: 0,
-              silenceMs: opts.silenceMs || 1000, waitMs: opts.waitMs || 0, resolve: resolve };
+              silenceMs: opts.silenceMs || 1000, waitMs: opts.waitMs || 0, maxMs: opts.maxMs || 0, resolve: resolve };
             if (ops.auto) applyAuto(ops.auto);
             if (ops.stop) finish('ok');
           });
@@ -175,7 +176,7 @@
   function createNativeShell(bridge) {
     function call(m, a) { try { return JSON.parse(bridge.call(m, JSON.stringify(a || {}))); } catch (e) { console.error(m, e); return {}; } }
     function abs(u) { return u ? new URL(u, location.href).href : ''; }
-    var info = call('info'), says = {}, sayId = 0, micWait = null, micFrame = null;
+    var info = call('info'), says = {}, sayId = 0, micWait = null, micFrame = null, voicesWait = null;
     // 录音通道：录出来完全没声就自动换下一个，并记住能用的
     var MICS = [{ source: 'recognition' }, { source: 'mic', aec: false, ns: false }, { source: 'communication', aec: false, ns: false }, { source: 'recognition', aec: false, ns: false }];
     var micNo = (parseInt(call('store.get', { key: 'mic' }).value, 10) || 0) % MICS.length;
@@ -189,6 +190,8 @@
       } else if (name === 'mic') {
         var w = micWait; micWait = null;
         if (w) { if (d.open) w.ok(); else w.no(new Error(d.error)); } else if (!d.open) emit('miclost');
+      } else if (name === 'tts') {
+        if (voicesWait) voicesWait(d);
       } else if (name === 'said') {
         if (says[d.id]) { says[d.id](d.ok !== false); delete says[d.id]; }
       } else emit(name, d);
@@ -233,6 +236,17 @@
         });
       },
       stopSay: stopSay,
+      // 自带朗读有哪些音色。老外壳（1.0.3 及以前）没有这个接口，返回 null
+      voices: function () {
+        if ((info.methods || []).indexOf('tts.info') < 0) return Promise.resolve(null);
+        return new Promise(function (resolve) {
+          var t = setTimeout(function () { voicesWait = null; resolve(null); }, 8000);
+          voicesWait = function (d) { clearTimeout(t); voicesWait = null; resolve(d); };
+          call('tts.info');
+        });
+      },
+      setVoice: function (o) { call('tts.set', o); },
+      voiceSettings: (info.methods || []).indexOf('tts.info') < 0 ? null : function () { call('open', { action: 'com.android.settings.TTS_SETTINGS' }); },
       // 自带朗读：不给地址，壳就直接用系统的。结果 true 念完 | false 念不了 | 'stop' 被打断
       sysSay: function (text) {
         stopSay();
@@ -370,6 +384,13 @@
     }
 
     // 浏览器自带的朗读
+    function ttsSet() { var o = {}; try { o = JSON.parse(store.get('tts') || '{}'); } catch (e) { /* 忽略 */ } return { voice: o.voice || '', rate: o.rate || 0.9, pitch: o.pitch || 1 }; }
+    function voices() {
+      var o = ttsSet(), vs = global.speechSynthesis ? global.speechSynthesis.getVoices() : [];
+      o.engines = []; o.voices = vs.filter(function (v) { return /^zh-CN/i.test(v.lang); }).map(function (v) { return { name: v.name }; });
+      return Promise.resolve(o);
+    }
+    function setVoice(n) { var o = ttsSet(); for (var k in n) o[k] = n[k]; store.set('tts', JSON.stringify(o)); }
     var sysDone = null;
     function sysSay(text) {
       stopSys();
@@ -377,11 +398,13 @@
         var syn = global.speechSynthesis, zh = null;
         var vs = syn ? syn.getVoices() : [];
         for (var i = 0; i < vs.length; i++) if (/^(zh|cmn)[-_]?(CN|Hans)?/i.test(vs[i].lang) && !/HK|TW/i.test(vs[i].lang)) { zh = vs[i]; break; }
+        var set = ttsSet();
+        for (i = 0; i < vs.length; i++) if (vs[i].name === set.voice) zh = vs[i];
         if (!zh) { resolve(false); return; }
         var u = new global.SpeechSynthesisUtterance(text), timer;
         function fin(ok) { if (sysDone !== fin) return; sysDone = null; clearTimeout(timer); resolve(ok); }
         sysDone = fin;
-        u.voice = zh; u.lang = zh.lang; u.rate = 0.9; u.volume = Math.max(volume, 0.6);
+        u.voice = zh; u.lang = zh.lang; u.rate = set.rate; u.pitch = set.pitch; u.volume = Math.max(volume, 0.6);
         u.onend = function () { fin(true); };
         u.onerror = function () { fin(false); };
         timer = setTimeout(function () { fin(false); syn.cancel(); }, 15000 + text.length * 500);
@@ -443,7 +466,7 @@
     return {
       kind: 'web', info: {},
       caps: { native: false, background: false, alarms: false, systemVolume: false },
-      on: on, player: player, say: say, stopSay: function () { stopSys(); stopSay(); }, sysSay: sysSay, recorder: recorder,
+      on: on, player: player, say: say, stopSay: function () { stopSys(); stopSay(); }, sysSay: sysSay, voices: voices, setVoice: setVoice, recorder: recorder,
       beep: beep, vibrate: vibrate, keepAwake: keepAwake, store: store
     };
   }
@@ -455,7 +478,7 @@
     var first = true, fails = 0, told = false;
     var R = null;                                  // 正在念的节目
     var talking = 0, sayNo = 0, ducked = false, alarm = false, awake = false;
-    var CPS = 4;                                   // 估算每秒念几个字，用来显示时间
+    var CPS = 3.7;                                 // 估算每秒念几个字，用来显示时间
 
     function usable() { return first && fails < 2; }
     function report(ok, ms, n) {
@@ -597,6 +620,7 @@
     };
     on('sleep', function () { p.pause(); });
     on('alarm', function (d) { alarm = !d.end; sync(); });
+    sh.setVoiceSpeed = function (r) { CPS = 3.7 * r / 0.9; };      // 实测 0.9 倍速每秒约 3.7 个字
     return sh;
   }
 

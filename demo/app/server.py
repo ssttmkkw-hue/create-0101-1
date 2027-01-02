@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import access, config, content, extras, intent, llm, resources, ui_api, voice
+from . import access, config, content, extras, intent, llm, resources, ui_api, voice, wake as wakeword
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)   # 它会把请求地址写进日志，网关地址不能露出去
@@ -72,6 +72,8 @@ async def tts(text: str):
 class Command(BaseModel):
     text: str
     current: Optional[dict] = None
+    history: list = []          # 刚才的几句对话 [{"q": 他说的, "a": 回答的}]，接着问时听得懂"它""那个"
+    name: str = ""              # 收音机现在叫什么名字
 
 
 async def resolve(name: str, args: dict, current: dict, works: dict) -> dict:
@@ -190,7 +192,7 @@ async def command(cmd: Command):
     t0 = time.time()
     works = resources.scan_library()
     stations = resources.stations()
-    name, args, source = await intent.understand(cmd.text, works, stations, cmd.current or {})
+    name, args, source = await intent.understand(cmd.text, works, stations, cmd.current or {}, cmd.history, cmd.name)
     t1 = time.time()
     out = await resolve(name, args, cmd.current, works)
     if not (name == "control" and args.get("action") == "repeat"):
@@ -200,7 +202,7 @@ async def command(cmd: Command):
             "say": out["say"], "say_url": tts_url(out["say"]), "action": out["action"]}
 
 
-_asr_log: deque = deque(maxlen=30)
+_asr_log: deque = deque(maxlen=60)
 
 
 @app.get("/api/ui/mic")
@@ -226,7 +228,8 @@ async def voice_report(info: dict):
 
 
 @app.post("/api/asr")
-async def asr(request: Request, mic: str = "", peak: float = -1):
+async def asr(request: Request, mic: str = "", peak: float = -1, wake: str = ""):
+    """wake=小白：连续对话里等人叫名字。没叫到就只回 wake=false，听到的内容不返回、不记录，也不会交给 AI。"""
     pcm = await request.body()
     rec = {"at": datetime.now(content.CST).strftime("%m-%d %H:%M:%S"), "mic": mic[:30], "peak": peak, "sec": round(len(pcm) / 32000, 1), "chars": 0}
     _asr_log.append(rec)      # 不记内容，只记音量和字数，看 /api/ui/mic
@@ -239,6 +242,11 @@ async def asr(request: Request, mic: str = "", peak: float = -1):
         rec["error"] = str(e)[:200]
         raise HTTPException(503, str(e)) from e
     rec["chars"] = len(text)
+    if wake:
+        rest = wakeword.match(text, wake)
+        rec["wake"] = rest is not None
+        rec["chars"] = len(rest or "")
+        return {"wake": rest is not None, "text": rest or ""}
     log.info("语音识别 %.1f秒音频 → 「%s」(%.1fs)", len(pcm) / 32000, text, time.time() - t0)
     return {"text": text, "sec": round(time.time() - t0, 2)}
 

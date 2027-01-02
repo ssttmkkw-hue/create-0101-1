@@ -15,7 +15,7 @@
 
   var S = {
     cfg: {                         // 服务器没连上时先用这份；连上后以 /api/ui/config 为准
-      font_scale: 'standard', default_mode: 'hold', continuous_idle_sec: 180, silence_ms: 1000, voice: 'system',
+      font_scale: 'standard', default_mode: 'hold', continuous_idle_sec: 180, silence_ms: 1000, voice: 'system', wake: true,
       tiles: [
         { label: '听新闻', icon: 'news', cmd: '听今天的新闻' }, { label: '接着听', icon: 'play', cmd: '接着听' },
         { label: '评书', icon: 'book', open: '评书' }, { label: '广播', icon: 'radio', open: '广播' }
@@ -35,6 +35,11 @@
     sleepAt: 0, sleepIdx: 0, rateIdx: 0,
     catalog: null, openCat: null,
     lastSaved: 0, emptyHeard: 0,
+    waking: false,                 // 连续对话里正在等人叫名字
+    followAt: 0,                   // 刚答完话，这个时间以前开始听的不用再叫名字
+    listenFrom: 0, wakeFails: 0,
+    hist: [],                      // 刚才的几句对话，接着问时带给服务器
+    voices: null,
     confirmFn: null
   };
 
@@ -63,12 +68,13 @@
   function show(view) {
     if (view === 'player' && S.view !== 'player') S.prevView = S.view;
     S.view = view;
-    ['home', 'catalog', 'reminders', 'player'].forEach(function (v) { $('v-' + v).hidden = v !== view; });
+    ['home', 'catalog', 'reminders', 'settings', 'player'].forEach(function (v) { $('v-' + v).hidden = v !== view; });
     $('app').className = 'app' + (view === 'player' ? ' full' : '');
     var tabs = $('tabs').children;
     for (var i = 0; i < tabs.length; i++) tabs[i].className = tabs[i].getAttribute('data-view') === view ? 'on' : '';
     if (view === 'catalog') loadCatalog();
     if (view === 'reminders') loadReminders();
+    if (view === 'settings') loadSettings();
     if (view !== 'home' && S.voice === 'armed') { takeOver(); setVoice('idle'); }   // 离开首页就先不听了
     if (view === 'home') { renderVoice(); arm(); }
   }
@@ -87,7 +93,7 @@
   function applyConfig() {
     var fs = Shell.store.get('fs') || S.cfg.font_scale || 'standard';
     document.documentElement.className = 'fs-' + fs;
-    Shell.preferSystemVoice(S.cfg.voice !== 'cloud');
+    Shell.preferSystemVoice((Shell.store.get('voice') || S.cfg.voice) !== 'cloud');
     renderTiles();
     renderLink();
   }
@@ -231,7 +237,7 @@
     $('mic').className = 'mic' + (v === 'listening' ? ' rec' : v === 'armed' ? ' armed' : v === 'thinking' ? ' busy' : v === 'speaking' ? ' speak' : '');
     // 界面上文字尽量少：大按钮下面只留一个词说明现在的状态
     if (v === 'listening') label = '正在听…';
-    else if (v === 'armed') label = '我在听';
+    else if (v === 'armed') label = S.waking ? '叫“' + wakeName() + '”' : wakeOn() ? '您接着说' : '我在听';
     else if (v === 'thinking') label = '正在想…';
     else if (v === 'speaking') label = '正在回答';
     else label = S.mode === 'continuous' ? '点一下说话' : '按住说话';      // 连续对话里节目在播时不自动听，要先点一下
@@ -272,6 +278,7 @@
   // 开始一件新的事：作废上一件事、停掉录音和播报
   function takeOver() {
     var t = ++S.turn;
+    S.waking = false;
     Shell.recorder.cancel();
     Shell.stopSay();
     clearTimeout(S.hideChatTimer);
@@ -319,6 +326,7 @@
     var wasArmed = S.voice === 'armed';
     if (res.reason === 'cancel') return;
     if (res.reason === 'nospeech') {
+      if (wasArmed && wakeOn()) { endQuietly(''); return; }      // 没接着说，回去等人叫名字
       if (wasArmed) { setVoice('idle'); setMode('hold'); toast('好一会儿没说话，连续对话先关了', 4000); return; }
       endQuietly('没听到声音'); return;
     }
@@ -355,11 +363,54 @@
   function arm() {
     if (S.mode !== 'continuous' || S.voice !== 'idle' || S.view !== 'home') return;
     if (isPlaying()) { renderVoice(); return; }
+    if (wakeOn()) {
+      if (Date.now() < S.followAt) { S.followAt = 0; beginCapture('auto', { quiet: true, waitMs: 8000 }); } else waitForName();
+      return;
+    }
     beginCapture('auto', { quiet: true, waitMs: (S.cfg.continuous_idle_sec || 180) * 1000 });
   }
 
+  // ───── 叫名字才算数 ─────
+  // 一直开着麦克风，有人说话才截一小段去认名字；没叫到名字的，服务器不返回内容、不交给 AI
+  function wakeOn() { var w = Shell.store.get('wake'); return w ? w !== 'off' : S.cfg.wake !== false; }
+  function wakeName() { return Shell.store.get('wakeName') || '小白'; }
+  function wakeHours() { return parseFloat(Shell.store.get('wakeHours')) || 2; }
+  function waitForName() {
+    var left = S.listenFrom + wakeHours() * 3600000 - Date.now();
+    if (left <= 0) { setMode('hold'); toast('听了很久了，连续对话先关了', 4000); return; }
+    var turn = takeOver();
+    S.waking = true;
+    setVoice('armed');
+    Shell.recorder.start({ mode: 'auto', silenceMs: 600, waitMs: left, maxMs: 8000 }).then(function (res) {
+      if (turn !== S.turn || res.reason === 'cancel') return;
+      if (res.reason === 'ok') checkName(res);
+      setVoice('idle'); arm();                     // 马上接着听，不等识别结果
+    }, function () { if (turn === S.turn) { setVoice('idle'); setMode('hold'); failTurn(turn, '麦克风用不了，请检查一下权限。', false); } });
+  }
+  function checkName(res) {
+    fetch('/api/asr?wake=' + encodeURIComponent(wakeName()) + '&mic=' + encodeURIComponent(res.mic) + '&peak=' + res.peak.toFixed(5), { method: 'POST', body: res.pcm }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      S.wakeFails = 0;
+      if (j.wake && S.waking) calledMe(j.text);    // 这会儿已经在忙别的就不理
+    }).then(null, function () {
+      if (++S.wakeFails < 3 || !S.waking) return;
+      S.wakeFails = 0;
+      setMode('hold'); toast('语音识别连不上，连续对话先关了', 4000);
+    });
+  }
+  function calledMe(rest) {
+    S.listenFrom = Date.now();
+    if (rest.length >= 2) { Shell.beep('start'); sendText(rest); return; }      // "小白，放评书"一口气说完的
+    var turn = takeOver();
+    showChat(true);
+    setVoice('speaking');
+    Shell.say(ttsUrl('我在，您说。')).then(function () { if (turn === S.turn) beginCapture('auto', { waitMs: 8000 }); });
+  }
+
   function onSpeech() {
-    if (S.voice !== 'armed') return;
+    if (S.voice !== 'armed' || S.waking) return;
     showChat(true);
     setVoice('listening', 'auto');
   }
@@ -373,7 +424,8 @@
     if (!opts.silent) addChat('me', text);
     if (S.view === 'home') showChat(true);
     setVoice('thinking');
-    post('/api/command', { text: text, current: S.current }).then(function (resp) {
+    post('/api/command', { text: text, current: S.current, history: S.hist, name: wakeName() }).then(function (resp) {
+      if (resp.say) S.hist = S.hist.concat({ q: text, a: resp.say }).slice(-6);
       if (Shell.alarms && resp.intent && resp.intent.name === 'reminder') Shell.alarms.refresh();
       if (turn === S.turn) runResponse(resp, turn);
     }, function () {
@@ -413,12 +465,14 @@
       if (turn !== S.turn) return;
       Shell.player.duck(false);
       setVoice('idle');
+      S.followAt = Date.now() + 2000;
       afterTurn();
     });
   }
 
   function setMode(mode) {
     S.mode = mode;
+    S.listenFrom = Date.now(); S.followAt = 0;
     Shell.store.set('mode', mode);
     S.emptyHeard = 0;
     if (mode === 'continuous') {
@@ -446,7 +500,7 @@
     if (S.voice === 'speaking') { Shell.stopSay(); return; }                 // 点一下跳过播报
     if (S.voice === 'listening') { Shell.recorder.stop(); return; }          // 再点一下 = 我说完了
     if (S.mode === 'continuous') {
-      if (S.voice === 'idle') beginCapture('auto', { waitMs: 7000 });        // 节目在播时，点一下再说
+      if (S.voice === 'idle' || S.waking) beginCapture('auto', { waitMs: 7000 });        // 节目在播时，点一下再说
       return;
     }
     press = { at: Date.now() };
@@ -575,6 +629,68 @@
     }, function () {});
   }
 
+  // ───────────── 设置页 ─────────────
+  var RATE = [['0.75', '慢'], ['0.9', '正常'], ['1.1', '快']], PITCH = [['0.8', '低沉'], ['1', '正常'], ['1.2', '清亮']];
+  function segHtml(key, list, now) {
+    return '<div class="seg small">' + list.map(function (x) {
+      return '<button data-set="' + key + '" data-v="' + esc(x[0]) + '"' + (String(now) === x[0] ? ' class="on"' : '') + '>' + esc(x[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+  function setRow(title, body) { return '<div class="setrow"><b>' + title + '</b>' + body + '</div>'; }
+  function loadSettings() {
+    renderSettings();
+    Shell.voices().then(function (v) { S.voices = v; if (v) Shell.setVoiceSpeed(v.rate); if (S.view === 'settings') renderSettings(); });
+  }
+  function renderSettings() {
+    var v = S.voices, sys = (Shell.store.get('voice') || S.cfg.voice) !== 'cloud', h = '', list;
+    h += '<div class="sect">声音</div><div class="setcard">';
+    h += setRow('谁来念', segHtml('voice', [['system', '手机自带'], ['cloud', '阿里云（收费）']], sys ? 'system' : 'cloud'));
+    if (sys && v) {
+      h += setRow('语速', segHtml('rate', RATE, v.rate)) + setRow('音调', segHtml('pitch', PITCH, v.pitch));
+      if (v.engines.length > 1) h += setRow('朗读引擎', v.engines.map(function (e) { return pick('engine', e.name, e.label, e.name === v.engine); }).join(''));
+      list = v.voices;
+      if (list.length > 1) h += setRow('音色', list.map(function (x, i) { return pick('tone', x.name, '声音 ' + (i + 1) + (x.net ? '（要联网）' : ''), x.name === v.voice); }).join(''));
+    } else if (sys) h += '<p class="setnote">要调语速、音色，请先装 1.0.4 版外壳</p>';
+    h += '<button class="bigbtn" data-set="try">试听</button>';
+    if (sys && Shell.voiceSettings) h += '<button class="bigbtn ghost" data-set="ttsset">手机的朗读设置</button>';
+    h += '</div><div class="sect">连续对话</div><div class="setcard">';
+    h += setRow('怎么开始', segHtml('wake', [['on', '先叫名字'], ['off', '直接说']], wakeOn() ? 'on' : 'off'));
+    if (wakeOn()) h += setRow('它叫什么', segHtml('wakeName', [['小白', '小白'], ['小福', '小福'], ['小安', '小安']], wakeName())) +
+      setRow('没人叫多久关', segHtml('wakeHours', [['0.5', '半小时'], ['1', '1小时'], ['2', '2小时']], wakeHours()));
+    h += '</div><div class="sect">显示</div><div class="setcard">' + setRow('字号', segHtml('fs', [['standard', '标准'], ['large', '大'], ['xlarge', '特大']], Shell.store.get('fs') || S.cfg.font_scale)) + '</div>';
+    h += '<div class="sect">其他</div><div class="setcard"><button class="bigbtn ghost" data-set="reload">检查更新</button>' +
+      (Shell.setup ? '<button class="bigbtn ghost" data-set="setup">服务器地址和权限</button>' : '') + '<button class="bigbtn ghost" data-set="info">设备信息</button></div>';
+    $('setBody').innerHTML = h;
+  }
+  function pick(key, val, label, on) { return '<button class="pick' + (on ? ' on' : '') + '" data-set="' + key + '" data-v="' + esc(val) + '">' + esc(label) + '</button>'; }
+  function tryVoice() {
+    var words = '您好，我是' + wakeName() + '，您听得清楚吗？';
+    if ((Shell.store.get('voice') || S.cfg.voice) === 'cloud') { Shell.say(ttsUrl(words)); return; }
+    Shell.tryVoice(words).then(function (r) { if (r === false) toast('手机自带的朗读念不了中文', 4000); });
+  }
+  function onSettings(e) {
+    var b = e.target.closest('[data-set]');
+    if (!b) return;
+    var k = b.getAttribute('data-set'), v = b.getAttribute('data-v'), o = {};
+    if (k === 'try') { tryVoice(); return; }
+    if (k === 'ttsset') { Shell.voiceSettings(); return; }
+    if (k === 'info') { openInfo(); return; }
+    if (k === 'setup') { Shell.setup(); return; }
+    if (k === 'reload') { if (Shell.reload) Shell.reload(); else location.reload(); return; }
+    if (k === 'rate' || k === 'pitch' || k === 'tone' || k === 'engine') {
+      if (k === 'rate' || k === 'pitch') o[k] = parseFloat(v); else o[k === 'tone' ? 'voice' : k] = v;
+      if (k === 'engine') o.voice = '';
+      Shell.setVoice(o);
+      tryVoice();
+      loadSettings();
+      return;
+    }
+    Shell.store.set(k, v);
+    applyConfig();
+    renderSettings();
+    if (k === 'voice') tryVoice();
+  }
+
   // ───────────── 设备信息（长按日期）─────────────
   function openInfo() {
     var ua = navigator.userAgent, m = /Chrome\/(\d+)/.exec(ua), fs = Shell.store.get('fs') || S.cfg.font_scale;
@@ -644,6 +760,7 @@
       if (e.target.closest('[data-act="catback"]')) { S.openCat = null; renderCatalog(); }
     });
     $('remBody').addEventListener('click', onRemindersClick);
+    $('setBody').addEventListener('click', onSettings);
     document.addEventListener('click', function (e) {
       if (e.target.closest('[data-act="talk"]')) talkFromAnywhere();
     });
@@ -736,6 +853,7 @@
     renderNow();
     renderVoice();
     heartbeat();
+    Shell.voices().then(function (v) { S.voices = v; if (v) Shell.setVoiceSpeed(v.rate); });
     api('/api/ui/catalog').then(function (c) { S.catalog = c; renderNow(); }, function () {});
     setInterval(tick, 10000);
     setInterval(function () { if (!S.hidden) heartbeat(); }, 60000);      // 熄屏、退到后台时不问，让免费服务器能休眠

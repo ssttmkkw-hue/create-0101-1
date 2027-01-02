@@ -149,6 +149,7 @@ async def _make_program(topic: str, key: str) -> dict:
     prompt = f"""请就「{topic}」讲一期大约五分钟（约1200字）的音频节目。
 要求：口语化、有故事性、有起承转合；史实要准确，拿不准的细节就不讲；
 开头一句话点题，结尾一句话总结；
+涉及健康的，只讲公认的常识，不说用药剂量，提醒身体不舒服要听医生的；
 只输出要念出来的正文，不要标题、编号、星号、括号或任何格式符号。"""
     script = await llm.write(PROGRAM_SYSTEM, prompt)
     meta = {"topic": topic, "script": script, "made_at": time.time()}

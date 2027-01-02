@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 object Commands {
     private val names = listOf("info", "ready", "reload", "setup", "player.load", "player.play", "player.pause", "player.stop", "player.seekBy",
         "player.rate", "player.duck", "player.sleep", "player.state", "say", "say.stop", "mic.open", "mic.close", "volume.get", "volume.set",
-        "alarms.refresh", "alarms.list", "alarms.dismiss", "awake", "brightness", "vibrate", "store.get", "store.set", "dial", "update", "access.set", "read_sec", "open")
+        "alarms.refresh", "alarms.list", "alarms.dismiss", "awake", "brightness", "vibrate", "store.get", "store.set", "dial", "update", "access.set", "read_sec", "open", "tts.info", "tts.set")
 
     fun call(method: String, a: JSONObject): JSONObject {
         val out = JSONObject()
@@ -47,6 +47,9 @@ object Commands {
 
             "say" -> PlaybackService.use { s -> s.say(a.optString("url"), a.optString("text")) { ok -> Events.emit("said", JSONObject().put("id", a.optInt("id")).put("ok", ok)) } }
             "say.stop" -> PlaybackService.instance?.let { s -> App.ui { s.stopSay() } }
+
+            "tts.info" -> SystemVoice.tell()
+            "tts.set" -> SystemVoice.set(a)
 
             "mic.open" -> App.ui { act?.withMic { ok -> if (ok) App.io { Mic.open(a) } else Mic.fail("没有麦克风权限") } ?: Mic.fail("界面没打开") }
             "mic.close" -> Mic.close()
@@ -76,7 +79,7 @@ object Commands {
             "read_sec" -> Prefs.readSec = a.optInt("value", 240)
             "open" -> App.ui {                                        // 打开系统的某个设置页，例如 android.settings.WIFI_SETTINGS
                 val name = a.optString("action")
-                if (name.startsWith("android.settings.")) act?.startActivity(Intent(name).apply { if (a.optBoolean("self")) data = Uri.parse("package:${App.ctx.packageName}") })
+                if (name.startsWith("android.settings.") || name == "com.android.settings.TTS_SETTINGS") act?.startActivity(Intent(name).apply { if (a.optBoolean("self")) data = Uri.parse("package:${App.ctx.packageName}") })
             }
             else -> out.put("error", "unsupported")
         }

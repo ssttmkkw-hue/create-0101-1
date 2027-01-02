@@ -22,8 +22,8 @@ android {
         applicationId = "com.kk.babaradio"
         minSdk = 24
         targetSdk = 35
-        versionCode = (findProperty("vc") as String?)?.toInt() ?: 4      // 测试自我升级时用 -Pvc=5
-        versionName = "1.0.3"
+        versionCode = (findProperty("vc") as String?)?.toInt() ?: 5      // 测试自我升级时用 -Pvc=6
+        versionName = "1.0.4"
         buildConfigField("String", "SERVER_URL", "\"${site.getProperty("serverUrl", "").trim()}\"")
         buildConfigField("String", "ACCESS_CODE", "\"${site.getProperty("accessCode", "").trim()}\"")
     }

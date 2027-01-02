@@ -3,6 +3,7 @@
 """
 import logging
 import re
+from datetime import datetime
 
 from . import config, content, llm, resources
 
@@ -101,12 +102,14 @@ def build_tools(works: dict, stations: list) -> list:
             "name": "chat",
             "description": "以上都不合适时（闲聊、简单问答、找不到资源需要说明），直接用语音回答。",
             "parameters": {"type": "object", "properties": {
-                "reply": {"type": "string", "description": "要念给老人听的回答：口语化，80字以内，不用任何格式符号"},
+                "reply": {"type": "string", "description": "要念给老人听的回答：口语化，简单的事一两句，需要讲清楚的可以到150字，不用任何格式符号"},
             }, "required": ["reply"]}}},
     ]
 
 
-def build_system(works: dict, stations: list, current: dict) -> str:
+def build_system(works: dict, stations: list, current: dict, history: list = None, name: str = "") -> str:
+    said = "\n".join(f"他：{str(h.get('q', ''))[:200]}\n你：{str(h.get('a', ''))[:300]}"
+                     for h in (history or [])[-6:] if isinstance(h, dict)) or "（没有）"
     lib = "\n".join(
         f"- id={w['id']} 分类={w['category']} 作者={w['author'] or '无'} 作品={w['title']} 共{len(w['episodes'])}{w.get('unit', '回')}"
         + (f" 别名：{'、'.join(w['aliases'])}" if w.get("aliases") else "")
@@ -115,9 +118,12 @@ def build_system(works: dict, stations: list, current: dict) -> str:
     ) or "（空）"
     sts = "\n".join(f"- id={s['id']} {s['name']}（{s['category']}；别名：{'、'.join(s['aliases'])}）" for s in stations)
     cur = current.get("title") if current else None
-    return f"""你是一位老人专属收音机 App 的语音助手。老人眼睛不好，只用嘴说话、用耳朵听。
-你的任务是听懂他的一句话，然后调用且只调用一个工具。今天是{content.today_text()}。
+    return f"""你是一位老人专属收音机 App 的语音助手。老人眼睛不好，只用嘴说话、用耳朵听。你叫{name[:6] or '小白'}。
+你的任务是听懂他的一句话，然后调用且只调用一个工具。今天是{content.today_text()}，现在{datetime.now(content.CST):%H点%M分}。
 现在正在播放：{cur or '没有在播放'}
+
+【刚才的对话】
+{said}
 
 【本地音频库】
 {lib}
@@ -134,7 +140,10 @@ def build_system(works: dict, stations: list, current: dict) -> str:
 6. 想听戏曲、相声或电台列表里没有的地方台 → search_radio。
 7. 问天气、冷不冷、要不要带伞 → weather；对某条新闻想多了解 → news_detail；让你到点提醒他 → reminder；早上问好 → morning_brief。
 8. 没听清、"你说啥""再说一遍" → control(repeat)。
-9. 语音识别可能有错别字（比如"隋唐演艺"其实是"隋唐演义"），按最可能的意思理解。"""
+9. 语音识别可能有错别字（比如"隋唐演艺"其实是"隋唐演义"），按最可能的意思理解。
+10. 知识、生活常识、做菜、算数、时间日期、讲笑话、猜谜语、聊天 → chat，直接认真回答，不要推说不会。接着刚才的话问的，要联系上文。
+11. 身体不舒服、吃药的问题 → chat，只说公认的常识，不替医生下诊断、不说用药剂量；像胸痛、喘不上气、突然口齿不清或半边没劲这种，先让他马上打120并告诉家人。
+12. 不确定的事就说不确定，不要编；最新的消息你不一定知道，可以建议他听新闻。"""
 
 
 # ───────────── 规则兜底 ─────────────
@@ -211,11 +220,12 @@ def rule_intent(text: str, works: dict, stations: list):
     return "chat", {"reply": "这句话我还没听明白。您可以说：听新闻、听评书、打开中国之声，或者接着听。"}
 
 
-async def understand(text: str, works: dict, stations: list, current: dict):
+async def understand(text: str, works: dict, stations: list, current: dict, history: list = None, name: str = ""):
     """返回 (工具名, 参数, 来源)。"""
+    system = build_system(works, stations, current, history, name)
     try:
         msg = await llm.deepseek_chat(
-            [{"role": "system", "content": build_system(works, stations, current)}, {"role": "user", "content": text}],
+            [{"role": "system", "content": system}, {"role": "user", "content": text}],
             tools=build_tools(works, stations), max_tokens=400, temperature=0.2,
         )
         call = llm.parse_tool_call(msg)
@@ -230,14 +240,14 @@ async def understand(text: str, works: dict, stations: list, current: dict):
     if config.CLAUDE_API_KEY:
         try:
             name, args = await llm.claude_tool_call(
-                build_system(works, stations, current), text, build_tools(works, stations))
+                system, text, build_tools(works, stations))
             return name, args, "claude"
         except Exception as e:  # noqa: BLE001
             log.warning("Claude 意图识别失败: %r", e)
     if config.API_URL:
         try:
             name, args = await llm.gateway_tool_call(
-                build_system(works, stations, current), text, build_tools(works, stations))
+                system, text, build_tools(works, stations))
             return name, args, "gateway"
         except Exception as e:  # noqa: BLE001
             log.warning("云函数网关意图识别失败，改用规则: %s", e)

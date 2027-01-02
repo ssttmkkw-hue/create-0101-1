@@ -12,6 +12,7 @@ object SystemVoice {
     private var tts: TextToSpeech? = null
     private var engine: String? = null                 // 现在这个实例用的引擎；null = 还没有实例
     private var ready = false
+    private val tried = HashSet<String>()              // 这一轮试过、不能说中文的引擎
     private val waiting = ArrayList<(Boolean) -> Unit>()
     private var done: ((Boolean) -> Unit)? = null
 
@@ -37,9 +38,14 @@ object SystemVoice {
                 val t = tts
                 ready = st == TextToSpeech.SUCCESS && t != null && t.setLanguage(Locale.SIMPLIFIED_CHINESE) >= TextToSpeech.LANG_AVAILABLE
                 if (!ready) {
+                    // 选的引擎不行（比如卸载了）→ 系统默认的 → 挨个试装着的。系统不会自动选用后装的引擎，得我们来选
+                    tried.add(want)
+                    val next = (listOf("") + (t?.engines.orEmpty().map { it.name })).firstOrNull { it !in tried }
                     t?.shutdown(); tts = null
-                    if (want.isNotEmpty()) { pEngine = ""; val w = waiting.toList(); waiting.clear(); w.forEach { prepare(it) }; return@post }      // 选的引擎不行（比如卸载了）→ 换回系统默认
+                    pEngine = next ?: ""
+                    if (next != null) { val w = waiting.toList(); waiting.clear(); w.forEach { prepare(it) }; return@post }
                 }
+                tried.clear()
                 val w = waiting.toList(); waiting.clear(); w.forEach { it(ready) }
             }
         }, want.ifEmpty { null })

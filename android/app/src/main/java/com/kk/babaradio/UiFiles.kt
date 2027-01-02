@@ -10,7 +10,8 @@ import java.io.File
 /**
  * 界面文件的来源管理：服务器优先，坏了能退回。
  *
- * 每次打开界面先问服务器版本号：
+ * 刚打开 App 时直接用本机存的页面，马上能用；页面连上服务器后发现有新版，会自己刷新，那时才走下面的流程。
+ * 刷新时先问服务器版本号：
  *   问到了 → 从服务器拿全套文件，边用边存到 pending；网页报"启动成功"后，pending 转正成 good。
  *   问不到 → 用上次存下的 good；从没存过就用打包在 APK 里的那份。
  * 新界面没报成功 → 记住这个坏版本号，退回 good；服务器上再出新版本号时才重新尝试。
@@ -23,6 +24,7 @@ class UiFiles(private val ctx: Context) {
     @Volatile var version = ""; private set
     @Volatile private var netFailed = false
     @Volatile private var forceSaved = false
+    @Volatile private var localFirst = true             // 刚打开 App：先用本机的页面，不等服务器睡醒
     val badVersion: String get() = Prefs.sp.getString("bad_ui", "") ?: ""
 
     init {
@@ -57,10 +59,10 @@ class UiFiles(private val ctx: Context) {
 
     private fun begin() {
         netFailed = false
-        val v = if (forceSaved) null else try {
+        val v = if (forceSaved || localFirst) null else try {
             Http.get("${Prefs.server}/app/version.json", 7000).takeIf { it.ok }?.text?.let { parseVersion(it) }
         } catch (_: Exception) { null }
-        forceSaved = false
+        forceSaved = false; localFirst = false
         if (!v.isNullOrEmpty() && v != badVersion) {
             pending.deleteRecursively(); pending.mkdirs()
             File(pending, "version.json").writeText(JSONObject().put("version", v).toString())

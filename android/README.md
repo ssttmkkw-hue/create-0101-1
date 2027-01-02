@@ -4,6 +4,12 @@ APK 只是一个全屏网页容器，打开服务器上的界面（`../ui/`）�
 
 ## 打包
 
+第一次先取本地唤醒用的程序库和模型（sherpa-onnx，Apache-2.0，约 72 MB，会核对校验值，不进仓库）：
+
+```bash
+android/fetch_wake.sh
+```
+
 ```bash
 cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleRelease
 ```
@@ -37,6 +43,7 @@ cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleRele
 
 | 文件 | 内容 |
 |---|---|
+| `Wake.kt` | 在手机上认名字，声音不出手机；名字和灵敏度由网页给 |
 | `MainActivity.kt` | 全屏网页、第一次设置 |
 | `UiFiles.kt` | 界面文件：服务器优先，存一份，坏了退回 |
 | `Commands.kt` | 全部能力的总入口（网页和远程指令都走这里） |

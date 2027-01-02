@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 object Commands {
     private val names = listOf("info", "ready", "reload", "setup", "player.load", "player.play", "player.pause", "player.stop", "player.seekBy",
         "player.rate", "player.duck", "player.sleep", "player.state", "say", "say.stop", "mic.open", "mic.close", "volume.get", "volume.set",
-        "alarms.refresh", "alarms.list", "alarms.dismiss", "awake", "brightness", "vibrate", "store.get", "store.set", "dial", "update", "access.set", "read_sec", "open", "tts.info", "tts.set")
+        "alarms.refresh", "alarms.list", "alarms.dismiss", "awake", "brightness", "vibrate", "store.get", "store.set", "dial", "update", "access.set", "read_sec", "open", "tts.info", "tts.set", "wake.test")
 
     fun call(method: String, a: JSONObject): JSONObject {
         val out = JSONObject()
@@ -51,6 +51,7 @@ object Commands {
             "tts.info" -> SystemVoice.tell()
             "tts.set" -> SystemVoice.set(a)
 
+            "wake.test" -> App.io { Wake.test(a) }
             "mic.open" -> App.ui { act?.withMic { ok -> if (ok) App.io { Mic.open(a) } else Mic.fail("没有麦克风权限") } ?: Mic.fail("界面没打开") }
             "mic.close" -> Mic.close()
 

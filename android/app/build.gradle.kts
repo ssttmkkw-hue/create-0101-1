@@ -22,12 +22,13 @@ android {
         applicationId = "com.kk.babaradio"
         minSdk = 24
         targetSdk = 35
-        versionCode = (findProperty("vc") as String?)?.toInt() ?: 5      // 测试自我升级时用 -Pvc=6
-        versionName = "1.0.4"
+        versionCode = (findProperty("vc") as String?)?.toInt() ?: 6      // 测试自我升级时用 -Pvc=7
+        versionName = "1.0.5"
         buildConfigField("String", "SERVER_URL", "\"${site.getProperty("serverUrl", "").trim()}\"")
         buildConfigField("String", "ACCESS_CODE", "\"${site.getProperty("accessCode", "").trim()}\"")
     }
     buildFeatures { buildConfig = true }
+    packaging { jniLibs.useLegacyPackaging = true }        // 唤醒的程序库压缩着放，安装包小一半
     signingConfigs {
         if (signing.containsKey("storeFile")) create("release") {
             storeFile = rootProject.file(signing.getProperty("storeFile"))
@@ -58,6 +59,7 @@ val copyUi = tasks.register<Copy>("copyUi") {
 tasks.named("preBuild") { dependsOn(copyUi) }
 
 dependencies {
+    implementation(files("libs/sherpa-onnx.jar"))          // 没有这个文件先跑 android/fetch_wake.sh
     val media3 = "1.6.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")

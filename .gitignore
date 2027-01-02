@@ -23,3 +23,7 @@ __pycache__/
 android/.gradle/
 android/build/
 android/app/build/
+# 本地唤醒的程序库和模型，用 android/fetch_wake.sh 取
+android/app/libs/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/wake/

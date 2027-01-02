@@ -60,9 +60,9 @@
       noise = loud ? noise * 0.995 + rms * 0.005 : noise * 0.9 + rms * 0.1;
       if (!cap.speech) {
         cap.pre.push(chunk);
-        if (cap.pre.length > 10) cap.pre.shift();      // 留住开口前约 0.4 秒，免得吃掉第一个字
+        if (cap.pre.length > 10 && !cap.head) cap.pre.shift();      // 留住开口前约 0.4 秒，免得吃掉第一个字
         cap.run = loud ? cap.run + 1 : 0;
-        if (cap.run >= 3) {
+        if (cap.run >= (cap.head ? 6 : 3)) {             // 刚叫完名字的尾音不算
           cap.speech = true; cap.chunks = cap.pre; cap.pre = []; cap.quiet = 0; cap.speechMs = 0;
           emit('speech');
         } else if (cap.waitMs && cap.ms > cap.waitMs) {
@@ -143,7 +143,12 @@
             if (pending === ops) pending = null;
             if (seq !== startSeq || ops.cancel) { resolve({ reason: 'cancel', pcm: null }); return; }
             cap = { mode: opts.mode, chunks: [], pre: [], ms: 0, run: 0, speech: false, quiet: 0, speechMs: 0,
-              silenceMs: opts.silenceMs || 1000, waitMs: opts.waitMs || 0, maxMs: opts.maxMs || 0, resolve: resolve };
+              silenceMs: opts.silenceMs || 1000, waitMs: opts.waitMs || 0, maxMs: opts.maxMs || 0, head: !!opts.head, resolve: resolve };
+            if (opts.head) {                             // 叫名字时那 2 秒也带上；顺便用它估计现在有多吵
+              cap.pre = opts.head.slice();
+              var q = cap.pre.map(function (c) { var t = 0; for (var k = 0; k < c.length; k++) t += c[k] * c[k]; return Math.sqrt(t / c.length); }).sort(function (x, y) { return x - y; });
+              noise = q[Math.floor(q.length / 4)] || floor / 2;
+            }
             if (ops.auto) applyAuto(ops.auto);
             if (ops.stop) finish('ok');
           });
@@ -151,6 +156,8 @@
       },
       stop: function () { if (cap) finish('ok'); else if (pending) pending.stop = true; },
       setAuto: function (o) { if (cap) applyAuto(o); else if (pending) pending.auto = o; },
+      // 刚才那几声只是又叫了一遍名字，不算开口
+      again: function () { if (cap && cap.head) { if (cap.speech) cap.pre = cap.chunks; cap.chunks = []; cap.speech = false; cap.run = 0; cap.ms = 0; } },
       cancel: function () { if (cap) finish('cancel'); else if (pending) pending.cancel = true; },
       keepOpen: function (flag) { keep = !!flag; if (!flag && !cap) mic.close(); }
     };
@@ -176,19 +183,34 @@
   function createNativeShell(bridge) {
     function call(m, a) { try { return JSON.parse(bridge.call(m, JSON.stringify(a || {}))); } catch (e) { console.error(m, e); return {}; } }
     function abs(u) { return u ? new URL(u, location.href).href : ''; }
-    var info = call('info'), says = {}, sayId = 0, micWait = null, micFrame = null, voicesWait = null;
+    var info = call('info'), says = {}, sayId = 0, micWait = null, micFrame = null, voicesWait = null, nameWait = null;
     // 录音通道：录出来完全没声就自动换下一个，并记住能用的
     var MICS = [{ source: 'recognition' }, { source: 'mic', aec: false, ns: false }, { source: 'communication', aec: false, ns: false }, { source: 'recognition', aec: false, ns: false }];
     var micNo = (parseInt(call('store.get', { key: 'mic' }).value, 10) || 0) % MICS.length;
 
+    function floats(d) {
+      var bin = atob(d), n = bin.length >> 1, f = new Float32Array(n), v;
+      for (var i = 0; i < n; i++) { v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); f[i] = (v > 32767 ? v - 65536 : v) / 32768; }
+      return f;
+    }
     global.__radioEvent = function (name, d) {
       if (name === 'pcm') {
-        if (!micFrame) return;
-        var bin = atob(d.d), n = bin.length >> 1, f = new Float32Array(n), v;
-        for (var i = 0; i < n; i++) { v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); f[i] = (v > 32767 ? v - 65536 : v) / 32768; }
-        micFrame(f, 16000);
+        if (micFrame) micFrame(floats(d.d), 16000);
+      } else if (name === 'wake') {
+        if (d.again) { sh.recorder.again(); return; }
+        var nw = nameWait; nameWait = null;
+        if (!nw) return;
+        if (d.error) { nw.no(new Error(d.error)); return; }
+        var all = floats(d.d), head = [];
+        for (var j = 0; j + 640 <= all.length; j += 640) head.push(all.subarray(j, j + 640));
+        micFrame = function (f) { head.push(f); };     // 网页接手之前的也别丢
+        nw.ok({ name: d.name, head: head });
       } else if (name === 'mic') {
         var w = micWait; micWait = null;
+        if (!w && nameWait) {
+          if (d.open) nameWait.opened = true;
+          else { var nl = nameWait; nameWait = null; if (!nl.opened) { nl.no(new Error('mic')); return; } }      // 一上来就打不开；用着用着断了的走 miclost 重来
+        }
         if (w) { if (d.open) w.ok(); else w.no(new Error(d.error)); } else if (!d.open) emit('miclost');
       } else if (name === 'tts') {
         if (voicesWait) voicesWait(d);
@@ -199,7 +221,7 @@
 
     function stopSay() { call('say.stop'); for (var k in says) { var f = says[k]; delete says[k]; f('stop'); } }
 
-    return {
+    var sh = {
       kind: 'android', info: info,
       caps: { native: true, background: true, alarms: true, systemVolume: true },
       on: on,
@@ -266,11 +288,22 @@
         name: function () { return micNo + ':' + MICS[micNo].source; },
         bad: function () { micNo = (micNo + 1) % MICS.length; call('store.set', { key: 'mic', value: String(micNo) }); call('mic.close'); }
       }, 0.0008),
+      // 在手机上等人叫名字，声音不出手机。老外壳没有，是 null。playing：自己正在放节目，用能消掉自己声音的通道
+      listenName: (info.methods || []).indexOf('wake.test') < 0 ? null : function (words, playing) {
+        micFrame = null;
+        return new Promise(function (ok, no) {
+          nameWait = { ok: ok, no: no };
+          var m = playing ? { source: 'communication' } : MICS[micNo], a = { wake: words };
+          for (var k in m) a[k] = m[k];
+          call('mic.open', a);
+        });
+      },
       alarms: { refresh: function () { call('alarms.refresh'); }, dismiss: function () { call('alarms.dismiss'); } },
       beep: beep, vibrate: function (ms) { call('vibrate', { ms: ms }); }, keepAwake: function (f) { call('awake', { on: !!f }); },
       store: { get: function (k) { return call('store.get', { key: k }).value; }, set: function (k, v) { call('store.set', { key: k, value: v }); } },
       ready: function () { call('ready'); }, reload: function () { call('reload', { force: true }); }, setup: function () { call('setup'); }
     };
+    return sh;
   }
 
   // ═════════ 普通浏览器 ═════════

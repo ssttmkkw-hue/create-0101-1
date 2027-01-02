@@ -228,8 +228,9 @@ async def voice_report(info: dict):
 
 
 @app.post("/api/asr")
-async def asr(request: Request, mic: str = "", peak: float = -1, wake: str = ""):
-    """wake=小白：连续对话里等人叫名字。没叫到就只回 wake=false，听到的内容不返回、不记录，也不会交给 AI。"""
+async def asr(request: Request, mic: str = "", peak: float = -1, wake: str = "", called: bool = False):
+    """wake=小白：连续对话里等人叫名字。没叫到就只回 wake=false，听到的内容不返回、不记录，也不会交给 AI。
+    called=1：手机上已经认出名字了，这里只负责去掉名字，把后面的话还回去。"""
     pcm = await request.body()
     rec = {"at": datetime.now(content.CST).strftime("%m-%d %H:%M:%S"), "mic": mic[:30], "peak": peak, "sec": round(len(pcm) / 32000, 1), "chars": 0}
     _asr_log.append(rec)      # 不记内容，只记音量和字数，看 /api/ui/mic
@@ -244,6 +245,8 @@ async def asr(request: Request, mic: str = "", peak: float = -1, wake: str = "")
     rec["chars"] = len(text)
     if wake:
         rest = wakeword.match(text, wake)
+        if called and rest is None:                # 名字被识别成了别的字：很短就当只叫了名字，长就整句交回去
+            rest = text if len(text) > 5 else ""
         rec["wake"] = rest is not None
         rec["chars"] = len(rest or "")
         return {"wake": rest is not None, "text": rest or ""}

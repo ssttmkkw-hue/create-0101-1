@@ -77,16 +77,20 @@
     function toPcm16k(chunks, total, srcRate) {
       var all = new Float32Array(total), off = 0, i, j;
       for (i = 0; i < chunks.length; i++) { all.set(chunks[i], off); off += chunks[i].length; }
-      // 声音太轻就放大到正常音量再送去识别（最多 30 倍）
-      var peak = 0;
-      for (i = 0; i < total; i++) { var b = Math.abs(all[i]); if (b > peak) peak = b; }
-      toPcm16k.peak = peak;
-      var gain = peak > 0 && peak < 0.5 ? Math.min(30, 0.6 / peak) : 1;
+      // 声音太轻就放大到正常音量再送去识别（最多 30 倍）。
+      // 不看最响的几小块（约 0.25 秒）：那多半是碰屏幕、震动、提示音，按它算就放大不够
+      var peaks = chunks.map(function (c) { var m = 0; for (var k = 0; k < c.length; k++) { var b = Math.abs(c[k]); if (b > m) m = b; } return m; });
+      peaks.sort(function (x, y) { return y - x; });
+      toPcm16k.peak = peaks[0];
+      var ref = peaks[Math.min(6, peaks.length >> 1)];
+      var gain = ref > 0 && ref < 0.5 ? Math.min(30, 0.5 / ref) : 1;
       var ratio = srcRate / 16000, outLen = Math.floor(total / ratio), pcm = new Int16Array(outLen);
       for (i = 0; i < outLen; i++) {
         var s = Math.floor(i * ratio), en = Math.min(total, Math.floor((i + 1) * ratio)), acc = 0;
         for (j = s; j < en; j++) acc += all[j];
-        var v = Math.max(-1, Math.min(1, acc / Math.max(1, en - s) * gain));
+        var v = acc / Math.max(1, en - s) * gain, av = Math.abs(v);
+        if (gain > 1 && av > 0.7) v = (v < 0 ? -1 : 1) * (0.7 + 0.3 * Math.tanh((av - 0.7) / 0.3));      // 放大后太响的地方压一压，不破音
+        v = Math.max(-1, Math.min(1, v));
         pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
       }
       return pcm.buffer;

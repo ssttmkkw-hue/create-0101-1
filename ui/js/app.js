@@ -36,7 +36,7 @@
     catalog: null, openCat: null,
     lastSaved: 0, emptyHeard: 0,
     waking: false,                 // 连续对话里正在等人叫名字
-    followAt: 0,                   // 刚答完话，这个时间以前开始听的不用再叫名字
+    talkUntil: 0,                  // 这个时间以前直接说就行，不用再叫名字；叫到名字、每次答完都重新算
     listenFrom: 0, wakeFails: 0,
     hist: [],                      // 刚才的几句对话，接着问时带给服务器
     voices: null,
@@ -321,7 +321,7 @@
     if (!opts.quiet) { Shell.player.duck(true); Shell.beep('start'); Shell.vibrate(30); showChat(true); }
     setVoice(opts.quiet ? 'armed' : 'listening', mode);
     Shell.recorder.start({ mode: mode, silenceMs: S.cfg.silence_ms, waitMs: opts.waitMs || 0 }).then(function (res) {
-      if (turn === S.turn) onCaptured(res, turn);
+      if (turn === S.turn) onCaptured(res, turn, opts.quiet);
     }, function () {
       if (turn !== S.turn) return;
       if (S.mode === 'continuous') setMode('hold');
@@ -329,7 +329,7 @@
     });
   }
 
-  function onCaptured(res, turn) {
+  function onCaptured(res, turn, quiet) {
     var wasArmed = S.voice === 'armed';
     if (res.reason === 'cancel') return;
     if (res.reason === 'nospeech') {
@@ -340,6 +340,7 @@
     if (res.reason === 'short') { endQuietly(S.mode === 'continuous' ? '' : '按住大按钮再说话，说完再松手'); return; }
     if (res.reason === 'silent') {
       fetch('/api/asr?mic=' + encodeURIComponent(res.mic) + '&peak=' + res.peak.toFixed(5), { method: 'POST', body: '' });      // 只上报，方便远程看
+      if (quiet && wakeOn()) { S.talkUntil = 0; endQuietly(''); return; }      // 不是人在说话，回去等人叫名字
       if (S.mode === 'continuous') { setVoice('idle'); setMode('hold'); }
       failTurn(turn, '没录到声音，您再说一遍。', true); return;
     }
@@ -356,6 +357,7 @@
       if (!x.j.text) {
         if (S.mode === 'continuous') {                 // 连续对话里多半是杂音，别一遍遍说"没听清"
           S.emptyHeard++;
+          if (S.emptyHeard >= 5 && wakeOn()) { S.emptyHeard = 0; S.talkUntil = 0; }      // 太吵：不关，改成要叫名字
           if (S.emptyHeard >= 5) { setVoice('idle'); setMode('hold'); toast('周围有点吵，连续对话先关了', 4000); return; }
           endQuietly(''); return;
         }
@@ -371,8 +373,9 @@
     if (S.mode !== 'continuous' || S.voice !== 'idle' || S.view !== 'home') return;
     if (isPlaying() && !(wakeOn() && local())) { renderVoice(); return; }
     if (wakeOn()) {
-      if (isPlaying()) { waitForName(); return; }
-      if (Date.now() < S.followAt) { S.followAt = 0; beginCapture('auto', { quiet: true, waitMs: 8000 }); } else waitForName();
+      if (isPlaying()) { waitForName(); return; }      // 节目里的人声会被当成人在说话，所以还是要叫
+      var left = S.talkUntil - Date.now();
+      if (left > 0) beginCapture('auto', { quiet: true, waitMs: left }); else waitForName();
       return;
     }
     beginCapture('auto', { quiet: true, waitMs: (S.cfg.continuous_idle_sec || 180) * 1000 });
@@ -394,6 +397,8 @@
     return l.length ? l : ['小白'];
   }
   function wakeHours() { return parseFloat(Shell.store.get('wakeHours')) || 2; }
+  function talkSec() { return parseFloat(Shell.store.get('talkSec')) || S.cfg.continuous_idle_sec || 180; }
+  function keepTalking() { S.listenFrom = Date.now(); S.talkUntil = S.listenFrom + talkSec() * 1000; }
   function waitForName() {
     var left = S.listenFrom + wakeHours() * 3600000 - Date.now();
     if (left <= 0) { setMode('hold'); toast('听了很久了，连续对话先关了', 4000); return; }
@@ -434,7 +439,7 @@
   }
   // 手机上听到名字了：后面紧跟着有话就一起送去识别，没有就应一声
   function heardName(res) {
-    S.listenFrom = Date.now();
+    keepTalking();
     var turn = takeOver();
     if (S.view !== 'home') show('home');
     Shell.player.duck(true); Shell.vibrate(30); showChat(true);
@@ -453,7 +458,7 @@
     }, function () { if (turn === S.turn) endQuietly(''); });
   }
   function calledMe(rest) {
-    S.listenFrom = Date.now();
+    keepTalking();
     if (rest.length >= 2) { Shell.beep('start'); sendText(rest); return; }      // "小白，放评书"一口气说完的
     answerCall();
   }
@@ -483,7 +488,7 @@
     post('/api/command', { text: text, current: S.current, history: S.hist, name: nick() }).then(function (resp) {
       if (resp.say) S.hist = S.hist.concat({ q: text, a: resp.say }).slice(-6);
       if (Shell.alarms && resp.intent && resp.intent.name === 'reminder') Shell.alarms.refresh();
-      if (turn === S.turn) runResponse(resp, turn);
+      if (turn === S.turn) runResponse(resp, turn, !opts.silent);
     }, function () {
       if (turn === S.turn) failTurn(turn, '网络不太好，您等一下再试。', false);
     });
@@ -504,7 +509,7 @@
   }
 
   // 执行服务器的回答：先播确认语，再做动作
-  function runResponse(resp, turn) {
+  function runResponse(resp, turn, talked) {
     var a = resp && resp.action, p;
     if (resp && resp.say) addChat('it', resp.say);
     if (S.view === 'home' && resp && resp.say) showChat(true);
@@ -521,14 +526,14 @@
       if (turn !== S.turn) return;
       Shell.player.duck(false);
       setVoice('idle');
-      S.followAt = Date.now() + 2000;
+      if (talked) keepTalking();
       afterTurn();
     });
   }
 
   function setMode(mode) {
     S.mode = mode;
-    S.listenFrom = Date.now(); S.followAt = 0;
+    S.listenFrom = Date.now(); S.talkUntil = 0;
     Shell.store.set('mode', mode);
     S.emptyHeard = 0;
     if (mode === 'continuous') {
@@ -556,7 +561,7 @@
     if (S.voice === 'speaking') { Shell.stopSay(); return; }                 // 点一下跳过播报
     if (S.voice === 'listening') { Shell.recorder.stop(); return; }          // 再点一下 = 我说完了
     if (S.mode === 'continuous') {
-      if (S.voice === 'idle' || S.waking) beginCapture('auto', { waitMs: 7000 });        // 节目在播时，点一下再说
+      if (S.voice === 'idle' || S.voice === 'armed') beginCapture('auto', { waitMs: 7000 });        // 点一下就说，不用叫名字
       return;
     }
     press = { at: Date.now() };
@@ -712,6 +717,7 @@
     h += '</div><div class="sect">连续对话</div><div class="setcard">';
     h += setRow('怎么开始', segHtml('wake', [['on', '先叫名字'], ['off', '直接说']], wakeOn() ? 'on' : 'off'));
     if (wakeOn()) h += setRow('叫它什么（可以多选）', Object.keys(NAMES).map(function (n) { return pick('wakeNames', n, n, wakeNames().indexOf(n) >= 0); }).join('')) +
+      setRow('多久不说话要重新叫', segHtml('talkSec', [['10', '10秒'], ['60', '1分钟'], ['180', '3分钟']], talkSec())) +
       setRow('没人叫多久关', segHtml('wakeHours', [['0.5', '半小时'], ['1', '1小时'], ['2', '2小时']], wakeHours()));
     h += '</div><div class="sect">显示</div><div class="setcard">' + setRow('字号', segHtml('fs', [['standard', '标准'], ['large', '大'], ['xlarge', '特大']], Shell.store.get('fs') || S.cfg.font_scale)) + '</div>';
     h += '<div class="sect">其他</div><div class="setcard"><button class="bigbtn ghost" data-set="reload">检查更新</button>' +
@@ -748,6 +754,7 @@
       v = left.join(',');
     }
     Shell.store.set(k, v);
+    if (k === 'talkSec') S.talkUntil = Math.min(S.talkUntil, Date.now() + talkSec() * 1000);
     applyConfig();
     renderSettings();
     if (k === 'voice') tryVoice();

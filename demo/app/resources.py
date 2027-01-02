@@ -44,6 +44,8 @@ def episode_no(filename: str, fallback: int) -> int:
 
 def scan_library() -> dict:
     works = {}
+    f = config.LIBRARY / "samples.txt"      # 只有十几秒的样例，换成真节目后从这里删掉那一行
+    samples = set(f.read_text("utf-8").split()) if f.exists() else set()
     if not config.LIBRARY.exists():
         return works
     for d in sorted(p for p in config.LIBRARY.rglob("*") if p.is_dir()):
@@ -57,7 +59,7 @@ def scan_library() -> dict:
         eps = sorted(((episode_no(f.stem, i + 1), f) for i, f in enumerate(sorted(files))), key=lambda x: x[0])
         wid = hashlib.md5("/".join(rel).encode()).hexdigest()[:8]
         works[wid] = {
-            "id": wid, "category": category, "author": author, "title": title,
+            "id": wid, "sample": "/".join(rel) in samples, "category": category, "author": author, "title": title,
             "episodes": [{"no": n, "file": str(f.relative_to(config.LIBRARY))} for n, f in eps],
         }
     works.update(online_works())
@@ -69,7 +71,8 @@ def online_works() -> dict:
     f = config.DATA / "podcasts.json"
     if not f.exists():
         return {}
-    return {p["id"]: p for p in json.loads(f.read_text("utf-8"))}
+    # 蜻蜓的地址写的是 http，网页里会被浏览器拦下；它也支持 https
+    return {p["id"]: p for p in json.loads(f.read_text("utf-8").replace("http://vohwod-client-sign.qtfm.cn", "https://vohwod-client-sign.qtfm.cn"))}
 
 
 def episode_url(rel_file: str) -> str:
@@ -77,7 +80,8 @@ def episode_url(rel_file: str) -> str:
 
 
 def work_label(w: dict) -> str:
-    return f"{w['author']}《{w['title']}》" if w["author"] else f"《{w['title']}》"
+    name = f"{w['author']}《{w['title']}》" if w["author"] else f"《{w['title']}》"
+    return name + "（样例）" if w.get("sample") else name
 
 
 # ───────────── 广播电台 ─────────────

@@ -321,9 +321,14 @@
       endQuietly('没听到声音'); return;
     }
     if (res.reason === 'short') { endQuietly(S.mode === 'continuous' ? '' : '按住大按钮再说话，说完再松手'); return; }
+    if (res.reason === 'silent') {
+      fetch('/api/asr?mic=' + encodeURIComponent(res.mic) + '&peak=' + res.peak.toFixed(5), { method: 'POST', body: '' });      // 只上报，方便远程看
+      if (S.mode === 'continuous') { setVoice('idle'); setMode('hold'); }
+      failTurn(turn, '没录到声音，您再说一遍。', true); return;
+    }
     Shell.beep('end');
     setVoice('thinking');
-    fetch('/api/asr', { method: 'POST', body: res.pcm }).then(function (r) {
+    fetch('/api/asr?mic=' + encodeURIComponent(res.mic) + '&peak=' + res.peak.toFixed(5), { method: 'POST', body: res.pcm }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (x) {
       if (turn !== S.turn) return;

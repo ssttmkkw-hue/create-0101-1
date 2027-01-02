@@ -21,6 +21,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() = back() })
-        if (Prefs.server.isEmpty()) openSetup() else openUi()
+        if (Prefs.server.isEmpty() || !Prefs.setupDone) openSetup(first = true) else openUi()      // 出厂填好了网址也要走一遍授权
     }
 
     override fun onStart() { super.onStart(); visible = true; Events.emit("visible", JSONObject().put("on", true)); App.io { Sync.run() } }
@@ -91,7 +92,7 @@ class MainActivity : ComponentActivity() {
         val now = System.currentTimeMillis()
         backs.addLast(now); while (backs.first() < now - 5000) backs.removeFirst()
         if (backs.size >= 7) { backs.clear(); openSetup() }
-        else if (web == null && Prefs.server.isNotEmpty()) openUi()
+        else if (web == null) { if (Prefs.server.isNotEmpty() && Prefs.setupDone) openUi() }      // 授权还没做完，返回键不跳过
         else Events.emit("back")
     }
 
@@ -116,6 +117,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 26) w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         w.addJavascriptInterface(bridge, "RadioBridge")
         w.webChromeClient = object : WebChromeClient() {
+            // 后备：原生录音在某台机器上不行时，网页可以改用浏览器自己的录音，不用换 APK
+            override fun onPermissionRequest(r: PermissionRequest) = App.ui {
+                val want = r.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }.toTypedArray()
+                if (want.isEmpty() || !Prefs.isOurs(r.origin.toString())) r.deny()
+                else withMic { ok -> if (ok) r.grant(want) else r.deny() }
+            }
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) App.lastError = "网页 ${m.message()} (${m.sourceId().substringAfterLast('/')}:${m.lineNumber()})"
                 Log.i(TAG, "网页: ${m.message()} ${m.sourceId()}:${m.lineNumber()}"); return true
@@ -168,7 +175,7 @@ class MainActivity : ComponentActivity() {
 
     // ───── 第一次设置（安装那天用一次）─────
     @SuppressLint("BatteryLife")
-    fun openSetup() {
+    fun openSetup(first: Boolean = false) {
         dropWeb(); root.removeAllViews()
         val d = resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
@@ -189,6 +196,8 @@ class MainActivity : ComponentActivity() {
         }
         col.addView(code, lp())
 
+        if (first && Prefs.server.isNotEmpty()) { edit.visibility = View.GONE; code.visibility = View.GONE }      // 出厂已填好，只剩授权
+
         class Row(val name: String, val ok: () -> Boolean, val go: () -> Unit)
         val pkg = Uri.parse("package:$packageName")
         fun open(i: Intent) = try { startActivity(i) } catch (_: Exception) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)) }
@@ -197,6 +206,7 @@ class MainActivity : ComponentActivity() {
             Row("后台不被关掉", { (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName) }) {
                 open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)) },
             Row("开机自动打开", { Settings.canDrawOverlays(this) }) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) })
+        if (Build.VERSION.SDK_INT >= 26) rows.add(Row("以后自动更新", { packageManager.canRequestPackageInstalls() }) { open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg)) })
         if (Build.VERSION.SDK_INT >= 33) rows.add(1, Row("通知", { has(Manifest.permission.POST_NOTIFICATIONS) }) { askNote.launch(Manifest.permission.POST_NOTIFICATIONS) })
         val btns = rows.map { r ->
             Button(this).apply {
@@ -223,7 +233,7 @@ class MainActivity : ComponentActivity() {
                 val got = Sync.check(s, pass)
                 App.ui {
                     done.isEnabled = true; done.text = "完成"
-                    if (got == 200) { Prefs.server = s; Prefs.access = pass; ui?.forgetBad(); openUi(); App.io { Sync.run() } } else msg.text = if (got == 401) "访问码不对" else "连不上这个地址"
+                    if (got == 200) { Prefs.server = s; Prefs.access = pass; Prefs.setupDone = true; ui?.forgetBad(); openUi(); App.io { Sync.run() } } else msg.text = if (got == 401) "访问码不对" else "连不上这个地址"
                 }
             }
         }

@@ -22,8 +22,8 @@ android {
         applicationId = "com.kk.babaradio"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = (findProperty("vc") as String?)?.toInt() ?: 4      // 测试自我升级时用 -Pvc=5
+        versionName = "1.0.3"
         buildConfigField("String", "SERVER_URL", "\"${site.getProperty("serverUrl", "").trim()}\"")
         buildConfigField("String", "ACCESS_CODE", "\"${site.getProperty("accessCode", "").trim()}\"")
     }
@@ -52,7 +52,7 @@ android {
 
 // 把当前的网页界面打进 APK，作为"服务器连不上、也没有存过界面"时的最后一份
 val copyUi = tasks.register<Copy>("copyUi") {
-    from(rootProject.file("../ui")) { exclude("README.md") }
+    from(rootProject.file("../ui")) { exclude("README.md", "*.apk") }
     into(layout.buildDirectory.dir("uiAssets/ui"))
 }
 tasks.named("preBuild") { dependsOn(copyUi) }

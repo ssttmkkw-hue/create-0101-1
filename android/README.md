@@ -56,6 +56,12 @@ cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleRele
 
 1.0.2 另外实测：访问码填错有提示、填对能进；服务器数据清空后，提醒和收听进度由平板自动恢复。
 
+1.0.3 另外实测：出厂填好网址时第一次打开先显示授权页，四个按钮都能打开对应的系统页，返回键跳不过；从自己的服务器升级外壳（安卓 11 要人点一下"安装"），装完自动打开、设置保留；很轻的人声（模拟安卓识别通道）旧界面听不到，新界面能识别。
+
+**远程升级外壳**：打包时 `versionCode` 加一，把**不带网址和访问码**的 APK 放到 `ui/shell.apk`（仓库公开，要 `git add -f`），在 `demo/data/ui_config.json` 写 `"shell": {"code": 新versionCode, "url": "/app/shell.apk", "sha256": "…"}`。版本低的设备下次对表时会来装，正在播节目就等停下来。安卓 12 起理论上不用人点，**未验证**。
+
+**看录音情况**：浏览器打开 `/api/ui/mic`，有每次录音的通道、音量、字数（不记内容）。
+
 没有验证：真实麦克风的收音效果（模拟器麦克风是静音的，识别结果用固定文字代替）；真实语音识别和阿里云语音合成；平板自带朗读的兜底；国产系统的自启动和后台限制；安卓 11 以外的版本；外壳自我升级；长时间运行。
 
 模拟器叫 `baba_tablet`，再用时：`/opt/homebrew/share/android-commandlinetools/emulator/emulator -avd baba_tablet -no-audio -no-snapshot -gpu swiftshader_indirect`（不带后面几个参数，在内存紧张时会卡死）

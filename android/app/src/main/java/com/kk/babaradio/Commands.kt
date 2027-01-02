@@ -1,13 +1,16 @@
 package com.kk.babaradio
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.webkit.JavascriptInterface
-import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
@@ -17,7 +20,7 @@ import kotlin.math.roundToInt
 object Commands {
     private val names = listOf("info", "ready", "reload", "setup", "player.load", "player.play", "player.pause", "player.stop", "player.seekBy",
         "player.rate", "player.duck", "player.sleep", "player.state", "say", "say.stop", "mic.open", "mic.close", "volume.get", "volume.set",
-        "alarms.refresh", "alarms.list", "alarms.dismiss", "awake", "brightness", "vibrate", "store.get", "store.set", "dial", "update")
+        "alarms.refresh", "alarms.list", "alarms.dismiss", "awake", "brightness", "vibrate", "store.get", "store.set", "dial", "update", "access.set", "read_sec", "open")
 
     fun call(method: String, a: JSONObject): JSONObject {
         val out = JSONObject()
@@ -66,6 +69,15 @@ object Commands {
             "store.set" -> Prefs.set(a.optString("key"), if (a.isNull("value")) null else a.optString("value"))
             "dial" -> App.ui { act?.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", a.optString("number"), null))) }
             "update" -> App.io { update(a.optString("url"), a.optString("sha256")) }
+            "access.set" -> App.io {                                  // 换访问码：新码确实能用才换，不会把自己锁在外面
+                val code = a.optString("code").trim()
+                if (code.isNotEmpty() && code != Prefs.access && Sync.check(Prefs.server, code) == 200) { Prefs.access = code; App.ui { act?.openUi() } }
+            }
+            "read_sec" -> Prefs.readSec = a.optInt("value", 240)
+            "open" -> App.ui {                                        // 打开系统的某个设置页，例如 android.settings.WIFI_SETTINGS
+                val name = a.optString("action")
+                if (name.startsWith("android.settings.")) act?.startActivity(Intent(name).apply { if (a.optBoolean("self")) data = Uri.parse("package:${App.ctx.packageName}") })
+            }
             else -> out.put("error", "unsupported")
         }
         return out
@@ -81,18 +93,41 @@ object Commands {
         if (android.os.Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(t, VibrationEffect.DEFAULT_AMPLITUDE)) else v.vibrate(t)
     }
 
-    /** 升级外壳自己：只从自己的服务器下载，校验指纹后交给系统安装界面（必须有人点一下"安装"）。 */
+    /** 升级外壳自己：只从自己的服务器下载，校验指纹后交给系统安装。
+     *  安卓 12 起，App 更新自己时系统可以不问人直接装（要先给过"以后自动更新"的权限）；更早的系统会弹窗，要有人点一下。 */
     private fun update(url: String, sha256: String) {
         val full = Http.resolve(url)
         if (!Prefs.isOurs(full) || sha256.length != 64) return
+        if (PlaybackService.snapshot.optString("status") in listOf("playing", "loading")) return      // 正听着就不打断，停下来对表时再装
         val f = File(App.ctx.cacheDir, "update/app.apk").apply { parentFile?.mkdirs() }
         Http.download(full, f)
         val sum = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
         if (!sum.equals(sha256, true)) { f.delete(); App.lastError = "新外壳校验不对"; return }
-        val uri = FileProvider.getUriForFile(App.ctx, "${App.ctx.packageName}.files", f)
-        App.ui {
-            MainActivity.current?.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        val pi = App.ctx.packageManager.packageInstaller
+        val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(App.ctx.packageName)
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        pi.openSession(pi.createSession(p)).use { s ->
+            s.openWrite("app", 0, f.length()).use { o -> f.inputStream().use { it.copyTo(o) }; s.fsync(o) }
+            val back = PendingIntent.getBroadcast(App.ctx, 3, Intent(App.ctx, InstallReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)      // 系统要往里填结果
+            s.commit(back.intentSender)
+        }
+        f.delete()
+    }
+}
+
+/** 系统安装的结果：要人确认就弹出确认页，失败就记下来随对表上报 */
+class InstallReceiver : BroadcastReceiver() {
+    @Suppress("DEPRECATION")
+    override fun onReceive(c: Context, i: Intent) {
+        when (val st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_SUCCESS -> {}
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let {
+                try { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { App.lastError = "安装确认页打不开 $e" }
+            }
+            else -> App.lastError = "升级没装上 $st ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}"
         }
     }
 }

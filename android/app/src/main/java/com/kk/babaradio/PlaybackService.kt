@@ -28,12 +28,12 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import org.json.JSONObject
 
-/** 网络音频的取法：如实的 User-Agent；AI 节目要等服务器生成，所以读超时放到 2 分钟；令牌只给自己的服务器。 */
+/** 网络音频的取法：如实的 User-Agent；AI 节目要等服务器生成，所以读超时放得很长；令牌只给自己的服务器。 */
 @OptIn(UnstableApi::class)
 object Media {
     fun sources(c: Context): DefaultMediaSourceFactory {
         val http = DefaultHttpDataSource.Factory().setUserAgent(Http.UA)
-            .setConnectTimeoutMs(20000).setReadTimeoutMs(120000).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20000).setReadTimeoutMs(Prefs.readSec * 1000).setAllowCrossProtocolRedirects(true)
         val resolving = ResolvingDataSource.Factory(DefaultDataSource.Factory(c, http)) { spec ->
             if (Prefs.isOurs(spec.uri.toString()))
                 spec.withAdditionalHeaders(mapOf("X-Device-Id" to Prefs.deviceId, "X-Device-Token" to Prefs.token, "X-Access" to Prefs.accessHeader))

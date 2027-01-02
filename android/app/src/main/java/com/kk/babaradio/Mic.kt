@@ -20,7 +20,13 @@ object Mic {
     @SuppressLint("MissingPermission")
     @Synchronized fun open(a: JSONObject) {
         if (running != null) { Events.emit("mic", JSONObject().put("open", true)); return }
-        val src = if (a.optString("source") == "communication") MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        val src = when (a.optString("source")) {            // 各家手机的脾气不一样，用哪个由网页决定，可以在线换
+            "communication" -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            "mic" -> MediaRecorder.AudioSource.MIC
+            "camcorder" -> MediaRecorder.AudioSource.CAMCORDER
+            "default" -> MediaRecorder.AudioSource.DEFAULT
+            else -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+        }
         val rec = try {
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 2 * 8))

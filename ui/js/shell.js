@@ -27,13 +27,14 @@
   }
 
   // 录音逻辑，浏览器和安卓壳共用。mic 只需要会 open(收到一小块声音时的回调) 和 close()
-  function createRecorder(mic) {
+  // floor：低于这个音量一定不算说话。浏览器会自动放大，安卓的识别通道不放大，正常说话只有千分之几
+  function createRecorder(mic, floor) {
     // ───── 录音（16kHz 单声道 PCM）+ 自动判断"说完了" ─────
     var keep = false, rate = 48000;
     var cap = null;          // 当前这一次录音
     var pending = null;      // 麦克风还没打开时先记下的操作
     var startSeq = 0;
-    var noise = 0.01;        // 环境噪音估计
+    var noise = floor / 2;   // 环境噪音估计
 
     function totalLen(chunks) { var n = 0; for (var i = 0; i < chunks.length; i++) n += chunks[i].length; return n; }
 
@@ -44,7 +45,7 @@
       for (i = 0; i < data.length; i++) sum += data[i] * data[i];
       var rms = Math.sqrt(sum / data.length);
       var ms = data.length / rate * 1000;
-      emit('level', Math.min(1, rms * 9));
+      emit('level', Math.min(1, rms * (floor < 0.01 ? 60 : 9)));
       cap.ms += ms;
 
       if (cap.mode === 'hold') {                       // 按住说话：从按下录到松手
@@ -53,7 +54,7 @@
         return;
       }
       // 自动模式：等到有人说话才开始算，停顿够久就结束
-      var loud = rms > Math.max(0.018, noise * 3.2);
+      var loud = rms > Math.max(floor, noise * 3.2);
       noise = loud ? noise * 0.995 + rms * 0.005 : noise * 0.9 + rms * 0.1;
       if (!cap.speech) {
         cap.pre.push(chunk);
@@ -76,11 +77,16 @@
     function toPcm16k(chunks, total, srcRate) {
       var all = new Float32Array(total), off = 0, i, j;
       for (i = 0; i < chunks.length; i++) { all.set(chunks[i], off); off += chunks[i].length; }
+      // 声音太轻就放大到正常音量再送去识别（最多 30 倍）
+      var peak = 0;
+      for (i = 0; i < total; i++) { var b = Math.abs(all[i]); if (b > peak) peak = b; }
+      toPcm16k.peak = peak;
+      var gain = peak > 0 && peak < 0.5 ? Math.min(30, 0.6 / peak) : 1;
       var ratio = srcRate / 16000, outLen = Math.floor(total / ratio), pcm = new Int16Array(outLen);
       for (i = 0; i < outLen; i++) {
         var s = Math.floor(i * ratio), en = Math.min(total, Math.floor((i + 1) * ratio)), acc = 0;
         for (j = s; j < en; j++) acc += all[j];
-        var v = Math.max(-1, Math.min(1, acc / Math.max(1, en - s)));
+        var v = Math.max(-1, Math.min(1, acc / Math.max(1, en - s) * gain));
         pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
       }
       return pcm.buffer;
@@ -97,7 +103,12 @@
       if (reason === 'ok') {
         var total = totalLen(c.chunks);
         if (total / srcRate < 0.3) out.reason = 'short';
-        else out.pcm = toPcm16k(c.chunks, total, srcRate);
+        else {
+          out.pcm = toPcm16k(c.chunks, total, srcRate);
+          out.peak = toPcm16k.peak;
+          out.mic = mic.name ? mic.name() : 'web';
+          if (out.peak < 0.0008) { out.reason = 'silent'; if (mic.bad) mic.bad(); }      // 一点声都没有：不是没说话，是这个通道录不到
+        }
       }
       c.resolve(out);
     }
@@ -159,6 +170,9 @@
     function call(m, a) { try { return JSON.parse(bridge.call(m, JSON.stringify(a || {}))); } catch (e) { console.error(m, e); return {}; } }
     function abs(u) { return u ? new URL(u, location.href).href : ''; }
     var info = call('info'), says = {}, sayId = 0, micWait = null, micFrame = null;
+    // 录音通道：录出来完全没声就自动换下一个，并记住能用的
+    var MICS = [{ source: 'recognition' }, { source: 'mic', aec: false, ns: false }, { source: 'communication', aec: false, ns: false }, { source: 'recognition', aec: false, ns: false }];
+    var micNo = (parseInt(call('store.get', { key: 'mic' }).value, 10) || 0) % MICS.length;
 
     global.__radioEvent = function (name, d) {
       if (name === 'pcm') {
@@ -216,10 +230,12 @@
       recorder: createRecorder({
         open: function (onFrame) {
           micFrame = onFrame;
-          return new Promise(function (ok, no) { micWait = { ok: ok, no: no }; call('mic.open', { source: 'recognition' }); });
+          return new Promise(function (ok, no) { micWait = { ok: ok, no: no }; call('mic.open', MICS[micNo]); });
         },
-        close: function () { micFrame = null; call('mic.close'); }
-      }),
+        close: function () { micFrame = null; call('mic.close'); },
+        name: function () { return micNo + ':' + MICS[micNo].source; },
+        bad: function () { micNo = (micNo + 1) % MICS.length; call('store.set', { key: 'mic', value: String(micNo) }); call('mic.close'); }
+      }, 0.0008),
       alarms: { refresh: function () { call('alarms.refresh'); }, dismiss: function () { call('alarms.dismiss'); } },
       beep: beep, vibrate: function (ms) { call('vibrate', { ms: ms }); }, keepAwake: function (f) { call('awake', { on: !!f }); },
       store: { get: function (k) { return call('store.get', { key: k }).value; }, set: function (k, v) { call('store.set', { key: k, value: v }); } },
@@ -366,7 +382,7 @@
         try { mic.ctx.close(); } catch (e) { /* 忽略 */ }
         mic.proc = mic.src = mic.stream = mic.ctx = null;
       }
-    });
+    }, 0.018);
 
     // ───── 小东西 ─────
     function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* 忽略 */ } }

@@ -3,6 +3,8 @@ import asyncio
 import logging
 import re
 import time
+from collections import deque
+from datetime import datetime
 from typing import Optional
 from urllib.parse import quote, urljoin, urlparse
 
@@ -198,16 +200,29 @@ async def command(cmd: Command):
             "say": out["say"], "say_url": tts_url(out["say"]), "action": out["action"]}
 
 
+_asr_log: deque = deque(maxlen=30)
+
+
+@app.get("/api/ui/mic")
+async def mic_log():
+    """最近的录音情况：在浏览器里打开，看平板录得到声音没有"""
+    return list(_asr_log)
+
+
 @app.post("/api/asr")
-async def asr(request: Request):
+async def asr(request: Request, mic: str = "", peak: float = -1):
     pcm = await request.body()
+    rec = {"at": datetime.now(content.CST).strftime("%m-%d %H:%M:%S"), "mic": mic[:30], "peak": peak, "sec": round(len(pcm) / 32000, 1), "chars": 0}
+    _asr_log.append(rec)      # 不记内容，只记音量和字数，看 /api/ui/mic
     if len(pcm) < 3200:
         return {"text": ""}
     t0 = time.time()
     try:
         text = await voice.asr_pcm16k(pcm)
     except voice.VoiceError as e:
+        rec["error"] = str(e)[:200]
         raise HTTPException(503, str(e)) from e
+    rec["chars"] = len(text)
     log.info("语音识别 %.1f秒音频 → 「%s」(%.1fs)", len(pcm) / 32000, text, time.time() - t0)
     return {"text": text, "sec": round(time.time() - t0, 2)}
 

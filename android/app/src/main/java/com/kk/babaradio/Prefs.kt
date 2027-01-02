@@ -27,6 +27,15 @@ object Prefs {
         get() = sp.getString("backup", "") ?: ""
         set(v) = sp.edit().putString("backup", v).apply()
 
+    var setupDone: Boolean
+        get() = sp.getBoolean("setup_done", false)
+        set(v) = sp.edit().putBoolean("setup_done", v).apply()
+
+    /** 播放器最多等服务器多久（秒）。AI 节目要现做，可以在线调；下次打开 App 生效 */
+    var readSec: Int
+        get() = sp.getInt("read_sec", 240)
+        set(v) = sp.edit().putInt("read_sec", v.coerceIn(20, 900)).apply()
+
     /** 访问码：只发给自己的服务器 */
     var access: String
         get() = sp.getString("access", "") ?: ""

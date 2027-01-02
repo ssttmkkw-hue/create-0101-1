@@ -112,8 +112,8 @@ class AlarmReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         Alarms.scheduleNext(); Sync.scheduleTick()
-        // 给了"显示在其他应用上层"权限才允许开机后自己打开界面
-        if (i.action == Intent.ACTION_BOOT_COMPLETED && Settings.canDrawOverlays(c))
+        // 给了"显示在其他应用上层"权限才允许开机、自我升级后自己打开界面
+        if (i.action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) && Settings.canDrawOverlays(c))
             try { c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Log.w(TAG, "开机自启失败", e) }
     }
 }

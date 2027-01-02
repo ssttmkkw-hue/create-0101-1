@@ -205,7 +205,11 @@ def device_sync(info: dict):
             say = f"提醒您：{r['text']}。"
             alarms.append({"id": r["id"], "at": int(r["next"] * 1000), "daily": bool(r.get("daily")), "text": r["text"],
                            "say_url": "/api/tts?text=" + quote(say), "times": 2})
-    return {"alarms": alarms, "server_url": cfg.get("server_url", ""), "backup_url": cfg.get("backup_url", ""), "commands": [],
+    # 外壳升级：ui_config.json 里写 "shell": {"code": 5, "url": "/app/shell.apk", "sha256": "…"}，版本低的设备会自己来装
+    cmds, sh = [], cfg.get("shell") or {}
+    if sh.get("url") and str(info.get("shell_code", "")).isdigit() and int(info["shell_code"]) < int(sh.get("code") or 0):
+        cmds.append({"method": "update", "args": {"url": sh["url"], "sha256": sh.get("sha256", "")}})
+    return {"alarms": alarms, "server_url": cfg.get("server_url", ""), "backup_url": cfg.get("backup_url", ""), "commands": cmds,
             "sync_min": config.SYNC_MIN, "keep": keep.snapshot(), "restored": restored}
 
 
